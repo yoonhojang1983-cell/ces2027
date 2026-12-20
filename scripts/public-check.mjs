@@ -2,7 +2,7 @@
 // It prints only the file and the rule, never the matched text.
 //   node scripts/public-check.mjs          working tree + full git history + dist/
 //   node scripts/public-check.mjs --ci     same, without the private name list (GitHub Actions)
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -14,8 +14,9 @@ const ALLOWED = [/^app\//, /^public\//, /^scripts\//, /^tests\//, /^\.github\//,
 const BAD_FILES = [/\.pem$/i, /(^|\/)\.env/i, /\.keys?$/i, /api_key/i, /seed\.json$/i, /\.map$/i, /(^|\/)gas\//, /(^|\/)private\//];
 const RULES = [
   { name: "private key", re: /-----BEGIN [A-Z ]*PRIVATE KEY-----/ },
-  // izs.me: a package maintainer's public contact inside an npm deprecation notice (package-lock.json).
-  { name: "email address", re: /[A-Za-z0-9._%+-]+@(?!example\.com|izs\.me)[A-Za-z0-9-]+\.[A-Za-z.]{2,}/ },
+  // Allowed: izs.me (npm deprecation notice in package-lock.json), GitHub noreply author
+  // addresses and the Claude co-author line in commit messages. None of these is a member.
+  { name: "email address", re: /[A-Za-z0-9._%+-]+@(?!example\.com|izs\.me|users\.noreply\.github\.com|anthropic\.com)[A-Za-z0-9-]+\.[A-Za-z.]{2,}/ },
   { name: "phone number (KR mobile)", re: /01[016789][-\s]?\d{3,4}[-\s]?\d{4}/ },
   { name: "Google API key", re: /AIza[0-9A-Za-z_-]{35}/ },
   { name: "sourcemap reference", re: /sourceMappingURL=/ },
@@ -73,7 +74,7 @@ try {
   hasCommits = false; // a new repository: nothing in history yet
 }
 if (hasCommits) try {
-  const log = execSync("git log --all -p --no-color -- . ':(exclude)scripts/public-check.mjs' ':(exclude)tests' ':(exclude)public/map/base.json'", { cwd: root, maxBuffer: 1 << 30 }).toString();
+  const log = execFileSync("git", ["log", "--all", "-p", "--no-color", "--", ".", ":(exclude)scripts/public-check.mjs", ":(exclude)tests", ":(exclude)public/map/base.json"], { cwd: root, maxBuffer: 1 << 30 }).toString();
   const before = problems.length;
   checkText("git history", log);
   const names = execSync("git log --all --name-only --pretty=format:", { cwd: root }).toString().split("\n").filter(Boolean);
