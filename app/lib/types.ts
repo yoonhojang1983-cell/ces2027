@@ -1,0 +1,121 @@
+export type Role = "lead" | "collector" | "member" | "admin";
+
+export interface Member {
+  id: string;
+  name: string;
+  title: string;
+  team: "A" | "B";
+  role: Role;
+}
+
+export interface Company {
+  id: string;
+  status: string; // 방문 · 선택 · 보류 · 테크투어
+  name: string;
+  field?: string;
+  country?: string;
+  product?: string;
+  booth?: string;
+  hall?: string;
+  grade?: string;
+  score?: number;
+  date?: string;
+  team?: string;
+  near?: string;
+  minutes?: number;
+  rank?: number | string;
+  summary?: string;
+  short?: string;
+  tour?: string;
+  point?: string;
+}
+
+export interface ScheduleItem {
+  id: string;
+  date: string;
+  team: string;
+  start: string;
+  minutes: number;
+  kind: string;
+  title: string;
+  place: string;
+  note: string;
+}
+
+export interface Place {
+  id: string;
+  kind: string;
+  name: string;
+  osm: string;
+}
+
+/** [x, y, hallKey, index, polygonPath, exhibitorName] */
+export type Booth = [number, number, string, number, string, string];
+/** [fromStop, toStop, hallKey, path] */
+export type RouteLeg = [number, number, string, string];
+
+export interface Tour {
+  no: string;
+  date: string;
+  dow: string;
+  time: string;
+  theme: string;
+  venue: string;
+  key: string;
+  stops: [string, string, string, string, string][];
+}
+
+export interface Seed {
+  version: string;
+  members: Member[];
+  companies: Company[];
+  tourCompanies: Company[];
+  schedule: ScheduleItem[];
+  tours: Record<string, Tour>;
+  routes: Record<string, RouteLeg[]>;
+  booths: Record<string, Booth>;
+  places: Place[];
+}
+
+export interface Notice {
+  id: string;
+  from: string;
+  scope: "all" | "A" | "B";
+  body: string;
+  important: boolean;
+  at: number;
+  acked: boolean;
+  readers?: string[];
+  sos?: boolean;
+  pos?: { lat: number; lng: number; acc: number; at: number }; // SOS position, held a few hours by the relay
+}
+
+export interface MemberLocation {
+  id: string;
+  lat: number;
+  lng: number;
+  acc: number;
+  hall: string;
+  at: number;
+}
+
+export interface CheckinRow {
+  member: string;
+  schedule: string;
+  arrive?: number;
+  leave?: number;
+}
+
+export interface News {
+  now: number;
+  notices: Notice[];
+  locations: MemberLocation[];
+  checkins: CheckinRow[];
+}
+
+export interface MapBase {
+  mapo: { lon0: number; lat0: number; kx: number; ky: number };
+  halls: Record<string, { name: string; range: string; hull: string; booths: string; bbox: [number, number, number, number] }>;
+  amen: Record<string, { wc: [number, number][]; exit: [number, number][] }>;
+  osm: { roads: [string, number, string][]; bld: [string, string][] };
+}

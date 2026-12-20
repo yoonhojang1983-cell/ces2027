@@ -1,0 +1,146 @@
+// Permission rules of the relay core (design 15, test 18 "접근 차단"). Runs on the admin PC only:
+// it needs ../gas/core.js and ../private/seed.json, which are not in the public repository.
+import { describe, expect, it } from "vitest";
+import { join } from "node:path";
+import { existsSync } from "node:fs";
+// @ts-expect-error plain JS module
+import { loadCore, memoryStore } from "../scripts/dev-relay.mjs";
+
+const root = process.cwd();
+const seedPath = join(root, "..", "private", "seed.json");
+const has = existsSync(seedPath) && existsSync(join(root, "..", "gas", "core.js"));
+const IN_TRIP = Date.UTC(2027, 0, 7, 18);
+const VEGAS = { lat: 36.13, lng: -115.15, since: 1 };
+let k = 0;
+const key = () => "k" + ++k;
+
+function setup(now = IN_TRIP) {
+  const store = memoryStore(seedPath);
+  const relay = loadCore(root)(store, { dev: true, now: () => now, verifyIdToken: (t: string) => (t === "good-M04" ? { email: "m04@example.com" } : null) });
+  const login = (id: string) => relay.handle({ action: "login", devMember: id }).token as string;
+  const as = (token: string) => (action: string, data: Record<string, unknown> = {}) => relay.handle({ action, token, ...data });
+  return { relay, store, login, as };
+}
+
+describe.skipIf(!has)("relay core", () => {
+  it("rejects requests without a valid session", () => {
+    const { relay } = setup();
+    expect(relay.handle({ action: "seed" })).toEqual({ ok: false, error: "auth" });
+    expect(relay.handle({ action: "seed", token: "forged" })).toEqual({ ok: false, error: "auth" });
+  });
+
+  it("rejects a Google account that is not registered", () => {
+    const { relay } = setup();
+    expect(relay.handle({ action: "login", idToken: "bad" }).error).toBe("bad_token");
+    expect(relay.handle({ action: "login", idToken: "good-M04" }).error).toBe("not_member"); // no email registered in the seed
+  });
+
+  it("ends the session on logout", () => {
+    const { login, as } = setup();
+    const t = login("M04");
+    expect(as(t)("logout").ok).toBe(true);
+    expect(as(t)("seed").error).toBe("auth");
+  });
+
+  it("shows locations only between consenting members", () => {
+    const { login, as } = setup();
+    const a = as(login("M01"));
+    const b = as(login("M04"));
+    const c = as(login("M05"));
+    expect(a("location.set", VEGAS).ok).toBe(true);
+    expect(b("location.set", { ...VEGAS, lat: 36.14 }).ok).toBe(true);
+    expect(b("news").locations.map((l: { id: string }) => l.id)).toEqual(["M01"]);
+    expect(c("news").locations).toEqual([]); // not sharing: sees nobody
+    expect(b("location.off", { at: 100 }).ok).toBe(true);
+    expect(a("news").locations).toEqual([]); // switched off: disappears for others
+    expect(b("news").locations).toEqual([]);
+  });
+
+  it("does not let a late position switch sharing back on", () => {
+    const { login, as } = setup();
+    const b = as(login("M04"));
+    b("location.set", { ...VEGAS, since: 50 });
+    b("location.off", { at: 100 });
+    expect(b("location.set", { ...VEGAS, since: 50 }).error).toBe("off"); // sent before the switch-off
+    expect(b("location.set", { ...VEGAS, since: 150 }).ok).toBe(true); // switched on again later
+  });
+
+  it("stops location sharing outside the US and outside trip dates", () => {
+    const s = setup();
+    const a = s.as(s.login("M01"));
+    expect(a("location.set", { lat: 37.56, lng: 126.97, since: 1 }).error).toBe("outside");
+    const before = setup(Date.UTC(2026, 11, 30));
+    expect(before.as(before.login("M01"))("location.set", VEGAS).error).toBe("outside");
+    const after = setup(Date.UTC(2027, 0, 10, 9)); // 1/10 01:00 Las Vegas
+    expect(after.as(after.login("M01"))("location.set", VEGAS).error).toBe("outside");
+  });
+
+  it("lets only lead, collector and admin post notices; scope limits who sees them", () => {
+    const { login, as } = setup();
+    const lead = as(login("M01"));
+    const member = as(login("M05"));
+    const a3 = as(login("M03"));
+    expect(member("notice.send", { id: "n0", scope: "all", body: "x", key: key() }).error).toBe("forbidden");
+    expect(lead("notice.send", { id: "n1", scope: "B", body: "B조만", key: key() }).ok).toBe(true);
+    expect(member("news").notices.map((n: { id: string }) => n.id)).toEqual(["n1"]);
+    expect(a3("news").notices).toEqual([]); // A team does not see a B notice
+    expect(a3("notice.ack", { id: "n1", key: key() }).error).toBe("not_found");
+  });
+
+  it("shows who confirmed a notice only to leaders and the sender", () => {
+    const { login, as } = setup();
+    const lead = as(login("M01"));
+    const m4 = as(login("M04"));
+    lead("notice.send", { id: "n2", scope: "all", body: "집결 변경", key: key() });
+    m4("notice.ack", { id: "n2", key: key() });
+    expect(lead("news").notices[0].readers).toEqual(["M04"]);
+    expect(m4("news").notices[0].readers).toBeUndefined();
+    expect(m4("news").notices[0].acked).toBe(true);
+  });
+
+  it("treats a repeated key or notice id as one request, and requires a key for writes", () => {
+    const { login, as } = setup();
+    const lead = as(login("M01"));
+    expect(lead("notice.send", { id: "n3", scope: "all", body: "키 없음" }).error).toBe("bad_request");
+    lead("notice.send", { id: "n3", scope: "all", body: "한 번만", key: "k1" });
+    expect(lead("notice.send", { id: "n3", scope: "all", body: "한 번만", key: "k1" }).duplicate).toBe(true);
+    expect(lead("notice.send", { id: "n3", scope: "all", body: "한 번만", key: "k2" }).duplicate).toBe(true);
+    expect(lead("news").notices.length).toBe(1);
+  });
+
+  it("keeps an SOS position out of the notice text", () => {
+    const { login, as, store } = setup();
+    const m4 = as(login("M04"));
+    expect(m4("sos", { id: "s1", key: key(), lat: 36.1, lng: -115.1 }).located).toBe(true);
+    const n = store.notices()[0];
+    expect(n.body).not.toMatch(/36\.1/);
+    expect(m4("news").notices[0].pos.lat).toBe(36.1);
+    expect(m4("sos", { id: "s2", key: key() }).located).toBe(false);
+  });
+
+  it("accepts upload parts only for the member's own records, and only when complete", () => {
+    const { login, as, store } = setup();
+    const m4 = as(login("M04"));
+    const other = "0107-M05-abc-0001";
+    const mine = "0107-M04-abc-0001";
+    expect(m4("capture.chunk", { id: other, part: "main", index: 0, total: 1, data: "AAAA" }).error).toBe("forbidden");
+    expect(m4("capture.meta", { key: key(), capture: { id: other, kind: "memo" } }).error).toBe("forbidden");
+    m4("capture.chunk", { id: mine, part: "main", index: 0, total: 2, mime: "image/jpeg", data: "AAAA" });
+    expect(m4("capture.meta", { key: key(), capture: { id: mine, kind: "photo", part: "main", size: 6, bytes: 6, chunks: 2 } }).error).toBe("missing_parts");
+    expect(m4("capture.meta", { key: key(), capture: { id: mine, kind: "photo", part: "small", size: 6, bytes: 6, chunks: 2 } }).error).toBe("missing_parts");
+    m4("capture.chunk", { id: mine, part: "main", index: 1, total: 2, mime: "image/jpeg", data: "BBBB" });
+    expect(m4("capture.meta", { key: key(), capture: { id: mine, kind: "photo", part: "main", size: 6, bytes: 6, chunks: 2 } }).ok).toBe(true);
+    expect(store._captures.get(mine).bytes).toBe(6);
+    expect(m4("capture.update", { id: mine, key: key(), companyId: "C001", companyName: "x" }).ok).toBe(true);
+    expect(store._captures.get(mine).companyId).toBe("C001");
+    const m5 = as(login("M05"));
+    expect(m5("capture.update", { id: mine, key: key(), companyId: "C002" }).error).toBe("forbidden");
+  });
+
+  it("refuses a file record whose parts never arrived", () => {
+    const { login, as } = setup();
+    const m4 = as(login("M04"));
+    expect(m4("capture.meta", { key: key(), capture: { id: "0107-M04-abc-0002", kind: "photo", part: "main", size: 10 } }).error).toBe("missing_parts");
+    expect(m4("capture.meta", { key: key(), capture: { id: "0107-M04-abc-0003", kind: "memo", memo: "x" } }).ok).toBe(true);
+  });
+});

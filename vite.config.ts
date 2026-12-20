@@ -1,0 +1,52 @@
+import { defineConfig, type Plugin } from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+import { VitePWA } from "vite-plugin-pwa";
+import { devRelay } from "./scripts/dev-relay.mjs";
+
+export default defineConfig(({ command }) => ({
+  base: "/ces2027/",
+  root: "app",
+  publicDir: "../public",
+  build: { outDir: "../dist", emptyOutDir: true, sourcemap: false },
+  plugins: [
+    react(),
+    tailwindcss(),
+    // The mock relay exists only on the local dev server; it never ships in a build.
+    command === "serve" ? (devRelay() as Plugin) : null,
+    VitePWA({
+      registerType: "prompt",
+      injectRegister: false,
+      includeAssets: ["icons/*.png", "map/base.json"],
+      workbox: {
+        globPatterns: ["**/*.{js,css,html,png,json,woff2}"],
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        navigateFallback: "/ces2027/index.html",
+      },
+      manifest: {
+        id: "/ces2027/",
+        name: "CES 2027 어시스턴트",
+        short_name: "CES 2027",
+        description: "CES 2027 참관단 현장 도우미",
+        lang: "ko",
+        start_url: "/ces2027/?app=1",
+        scope: "/ces2027/",
+        display: "standalone",
+        orientation: "any",
+        background_color: "#061A36",
+        theme_color: "#0E3566",
+        icons: [
+          { src: "icons/icon-192.png", sizes: "192x192", type: "image/png" },
+          { src: "icons/icon-512.png", sizes: "512x512", type: "image/png" },
+          { src: "icons/icon-maskable-512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+        ],
+        share_target: {
+          action: "/ces2027/?share=1",
+          method: "GET",
+          params: { title: "title", text: "text", url: "url" },
+        },
+      },
+    }),
+  ],
+  test: { root: ".", include: ["tests/**/*.test.ts"], environment: "node" },
+}));

@@ -1,0 +1,96 @@
+import { useEffect, useState } from "react";
+import { Button } from "../components/ui";
+import { browserKind, canPrompt, chromeIntentUrl, isAndroid, onInstallChange, promptInstall, wasInstalledHere } from "../lib/install";
+
+// The install link and the app share one address (design 16.2). A browser visit shows this page;
+// the home-screen icon opens /ces2027/?app=1 and goes straight to the app.
+export function Install({ onOpen }: { onOpen: () => void }) {
+  const [, force] = useState(0);
+  const [done, setDone] = useState(false);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => onInstallChange(() => force((n) => n + 1)), []);
+
+  const kind = browserKind();
+  const android = isAndroid();
+  const wrongBrowser = android && (kind === "kakao" || kind === "samsung");
+  const ready = canPrompt();
+  const already = wasInstalledHere() && !ready;
+
+  async function install() {
+    const r = await promptInstall();
+    if (r === "accepted") setDone(true);
+  }
+
+  const address = location.origin + location.pathname;
+  const [copyFailed, setCopyFailed] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(address);
+      setCopied(true);
+    } catch {
+      setCopyFailed(true); // in-app browsers may block the clipboard: show the address to copy by hand
+    }
+  }
+
+  return (
+    <main className="safe-top safe-bottom flex min-h-dvh flex-col items-center justify-center bg-deep px-5 py-10 text-white">
+      <div className="flex w-full max-w-md flex-col items-center gap-6 text-center">
+        <img src={`${import.meta.env.BASE_URL}icons/icon-192.png`} width={112} height={112} alt="" className="rounded-[26px] shadow-[0_12px_32px_rgba(0,0,0,0.35)]" />
+        <div className="flex flex-col gap-2">
+          <h1 className="m-0 text-[1.8rem] font-bold">CES 2027 어시스턴트</h1>
+          <p className="m-0 text-[1.05rem] leading-relaxed text-white/85">
+            단추를 한 번 누르면 {android ? "홈 화면" : "바탕화면"}에 아이콘이 생겨요.
+          </p>
+        </div>
+
+        {wrongBrowser && !done && (
+          <div className="flex w-full flex-col gap-3 rounded-3xl bg-white p-5 text-left text-ink">
+            <p className="m-0 font-bold">
+              {kind === "kakao" ? "카카오톡 안에서는 설치할 수 없어요." : "삼성 인터넷에서는 Chrome으로 설치해 주세요."}
+            </p>
+            <a href={chromeIntentUrl()} className="inline-flex min-h-[4rem] items-center justify-center rounded-2xl bg-navy text-[1.2rem] font-bold text-white no-underline">
+              Chrome으로 열기
+            </a>
+            <button onClick={copy} className="min-h-[3.1rem] rounded-2xl border-2 border-navy font-bold text-navy">
+              {copied ? "주소를 복사했어요" : "주소 복사"}
+            </button>
+            {copyFailed && <p className="m-0 select-all break-all rounded-xl bg-paper p-3 font-bold">{address}</p>}
+            <p className="m-0 text-[0.95rem] text-muted">Chrome이 열리지 않으면: 주소 복사 → Chrome 열기 → 주소창에 붙여 넣기</p>
+          </div>
+        )}
+
+        {done ? (
+          <div className="flex w-full flex-col gap-3 rounded-3xl bg-white p-5 text-ink">
+            <p className="m-0 text-[1.1rem] font-bold">설치했어요.</p>
+            <p className="m-0 text-muted">아이콘이 생기기까지 10~20초 걸릴 수 있어요. 이제부터는 아이콘으로 열어 주세요.</p>
+          </div>
+        ) : (
+          !wrongBrowser && (
+            <div className="flex w-full flex-col gap-3">
+              {already && <p className="m-0 rounded-2xl bg-white/10 p-4">이미 설치했어요. 아이콘으로 열거나 아래 [바로 열기]를 눌러 주세요.</p>}
+              {ready ? (
+                <Button big onClick={install} className="w-full !bg-amber !text-ink">
+                  아이콘 설치하기
+                </Button>
+              ) : (
+                !already && (
+                  <div className="rounded-3xl bg-white p-5 text-left text-ink">
+                    <p className="m-0 mb-2 font-bold">이렇게 설치해 주세요</p>
+                    <p className="m-0">
+                      {android ? "Chrome 오른쪽 위 ⋮ 메뉴 → '앱 설치'(또는 '홈 화면에 추가')를 눌러요." : "주소창 오른쪽의 설치 아이콘(모니터 모양)을 눌러요."}
+                    </p>
+                  </div>
+                )
+              )}
+            </div>
+          )
+        )}
+        {!done && (
+          <Button tone="secondary" onClick={onOpen} className="w-full !border-white/70 !bg-transparent !text-white">
+            {already ? "바로 열기" : "설치 없이 바로 열기"}
+          </Button>
+        )}
+      </div>
+    </main>
+  );
+}
