@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPE } from "react";
 import { Button, LinkButton, Pill, Section } from "../components/ui";
-import { ago, DAY_FROM, DAY_TO, sendShareOff, shareStatusText } from "../lib/location";
-import { hhmm } from "../lib/time";
+import { ago, sendShareOff, shareStatusText } from "../lib/location";
 import { useNav } from "../lib/nav";
-import { boothOf, buildingCenter, daySchedule, focusDate, googleWalkUrl, toLatLng, toXY } from "../lib/plan";
+import { allCompanies, boothOf, buildingCenter, daySchedule, focusDate, googleWalkUrl, toLatLng, toXY } from "../lib/plan";
+import { useLiveQuery } from "../lib/live";
+import { db, getKv, setKv } from "../lib/db";
+import { nextCaptureId, saveCapture } from "../lib/sync";
+import { haptic } from "../lib/haptic";
+import { toast } from "../components/ui";
+import type { Company } from "../lib/types";
 import { useApp } from "../lib/store";
 import { lvNow } from "../lib/time";
 import { useWakeLock } from "../lib/wake";
@@ -12,7 +17,7 @@ type View = { x: number; y: number; w: number; h: number };
 
 const ROAD_W: Record<number, number> = { 1: 14, 2: 9, 3: 6, 4: 4 };
 
-export function MapView() {
+export function MapView({ date }: { date?: string } = {}) {
   const { seed, base, me, news, settings, setSettings, memberName } = useApp();
   const nav = useNav();
   useWakeLock(true);
@@ -25,6 +30,11 @@ export function MapView() {
   const gesture = useRef<{ v: View; x: number; y: number; dist: number } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const chips = useRef(new Map<string, HTMLButtonElement>());
+  // A booth picked on the plan: any exhibitor from the official floor plan.
+  const [pick, setPick] = useState<{ num: string; name: string; x: number; y: number; layer: string } | null>(null);
+  const tap = useRef<{ x: number; y: number; t: number } | null>(null);
+  // Booths marked "visited" on this phone: booth -> when, name, layer, and the memo record it made.
+  const visits = useLiveQuery(() => getKv<Record<string, { at: number; name: string; layer: string; captureId?: string }>>("boothVisits", {}), []) ?? {};
 
   useEffect(() => {
     chips.current.get(layer)?.scrollIntoView({ block: "nearest", inline: "center" });
@@ -33,10 +43,33 @@ export function MapView() {
   const today = useMemo(() => {
     if (!seed || !me) return null;
     const n = lvNow();
-    const f = focusDate(seed, n.date, n.year);
+    const f = date ? { date } : focusDate(seed, n.date, n.year);
     const items = daySchedule(seed, me.team, f.date);
     const booths = items.map((s) => boothOf(s.place)).filter((b): b is string => !!b && !!seed.booths[b]);
     return { date: f.date, booths, routes: seed.routes[`${f.date}${me.team}조`] ?? [] };
+  }, [seed, me, date]);
+
+  // Open on the hall of the day's first booth, not the city, unless another screen asked for a place.
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current || !today || nav.mapFocus) return;
+    opened.current = true;
+    const first = today.booths[0];
+    if (first && seed?.booths[first]) setLayer(seed.booths[first][2]);
+  }, [today, nav.mapFocus, seed]);
+  const [saving, setSaving] = useState(false);
+
+  // Every booth the delegation plans to visit, any day: my team's, the other team's, the tech tours.
+  const planned = useMemo(() => {
+    const m = new Map<string, { c: Company; mine: boolean }>();
+    if (!seed) return m;
+    for (const c of allCompanies(seed)) {
+      const b = String(c.booth ?? "").toUpperCase();
+      if (!b || !seed.booths[b]) continue;
+      const mine = c.team === me?.team || c.status === "테크투어";
+      if (!m.has(b) || (mine && !m.get(b)!.mine)) m.set(b, { c, mine });
+    }
+    return m;
   }, [seed, me]);
 
   // Jump to a booth requested from another screen.
@@ -88,6 +121,7 @@ export function MapView() {
   const down = (e: RPE<SVGSVGElement>) => {
     (e.target as Element).setPointerCapture?.(e.pointerId);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    tap.current = pointers.current.size === 1 ? { x: e.clientX, y: e.clientY, t: Date.now() } : null;
     startGesture(view);
   };
   const move = (e: RPE<SVGSVGElement>) => {
@@ -96,7 +130,9 @@ export function MapView() {
     if (!g || !el || !pointers.current.has(e.pointerId)) return;
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const ps = [...pointers.current.values()];
-    const k = g.v.w / el.clientWidth;
+    const t = tap.current;
+    if (t && (ps.length > 1 || Math.hypot(e.clientX - t.x, e.clientY - t.y) >= 10)) tap.current = null; // a drag, not a tap
+    const k = Math.max(g.v.w / el.clientWidth, g.v.h / el.clientHeight);
     if (ps.length > 1 && g.dist > 0) {
       // Two fingers: pinch to zoom.
       const dist = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
@@ -105,14 +141,75 @@ export function MapView() {
     }
     setView({ ...g.v, x: g.v.x - (e.clientX - g.x) * k, y: g.v.y - (e.clientY - g.y) * k });
   };
-  const up = (e: RPE<SVGSVGElement>) => {
+  const up = (e: RPE<SVGSVGElement>, cancelled = false) => {
+    const t = tap.current;
+    if (!cancelled && t && pointers.current.size === 1 && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 10 && Date.now() - t.t < 600) pickAt(e.clientX, e.clientY);
+    tap.current = null;
     pointers.current.delete(e.pointerId);
     if (pointers.current.size) startGesture(view);
     else gesture.current = null;
   };
 
+  // A tap on the hall plan: the booth under the finger (or the nearest one close by).
+  function pickAt(cx: number, cy: number) {
+    const el = svgRef.current;
+    const list = layer !== "city" ? base?.dir?.[layer] : undefined;
+    const m = el?.getScreenCTM();
+    if (!el || !list || !view || !m) return;
+    // Screen to plan coordinates, whatever the box's aspect ratio.
+    const pt = new DOMPoint(cx, cy).matrixTransform(m.inverse());
+    const { x, y } = pt;
+    const k = Math.max(view.w / el.clientWidth, view.h / el.clientHeight);
+    let best: (typeof list)[number] | undefined;
+    let bd = Infinity;
+    for (const b of list) {
+      const d = Math.hypot(b[2] - x, b[3] - y) - b[4];
+      if (d < bd) [best, bd] = [b, d];
+    }
+    if (!best || bd > Math.max(4, k * 18)) return setPick(null);
+    haptic("tap");
+    setPick({ num: best[0], name: best[1], x: best[2], y: best[3], layer });
+  }
+
+  async function markVisited(p: { num: string; name: string; layer: string }, visit: boolean) {
+    if (!me || saving) return;
+    setSaving(true);
+    try {
+      await saveVisit(p, visit);
+    } finally {
+      setSaving(false);
+    }
+  }
+  async function saveVisit(p: { num: string; name: string; layer: string }, visit: boolean) {
+    if (!me) return;
+    const cur = await getKv<typeof visits>("boothVisits", {});
+    if (!visit === !cur[p.num]) return; // already as asked (a double tap)
+    if (cur[p.num]) {
+      const { [p.num]: old, ...rest } = cur;
+      await setKv("boothVisits", rest);
+      if (old.captureId) await db.captures.update(old.captureId, { deletedAt: Date.now() });
+      toast(`부스 ${p.num} 방문 표시를 지웠어요.`);
+      return;
+    }
+    const c = planned.get(p.num)?.c;
+    const id = await nextCaptureId(me.id);
+    await saveCapture({
+      id,
+      kind: "memo",
+      createdAt: Date.now(),
+      member: me.id,
+      companyId: c?.id,
+      companyName: c?.name ?? p.name,
+      memo: `현장 방문 부스 ${p.num} · ${p.name}${c ? "" : " (계획 외)"}`,
+      state: "waiting",
+    });
+    await setKv("boothVisits", { ...cur, [p.num]: { at: Date.now(), name: p.name, layer: p.layer, captureId: id } });
+    haptic("success");
+    toast(`부스 ${p.num}을(를) 방문한 곳으로 표시했어요. 기록함에도 남겼어요.`);
+  }
+
   function search() {
-    const b = query.trim();
+    const b = query.trim().toUpperCase();
     if (seed?.booths[b]) {
       setLayer(seed.booths[b][2]);
       setFocus(b);
@@ -124,7 +221,23 @@ export function MapView() {
       setLayer(hit[1][2]);
       setFocus(hit[0]);
       setMsg("");
-    } else setMsg("찾지 못했어요. 부스 번호나 기업 이름을 확인해 주세요.");
+      return;
+    }
+    // Any exhibitor on the official floor plan, by booth number or name.
+    const q = b.toLowerCase();
+    for (const [lk, list] of Object.entries(base?.dir ?? {})) {
+      const d = q && list.find((x) => x[0].toLowerCase() === q || x[1].toLowerCase().includes(q));
+      if (d) {
+        setLayer(lk);
+        setFocus(undefined);
+        setPick({ num: d[0], name: d[1], x: d[2], y: d[3], layer: lk });
+        const w = (base!.halls[lk].bbox[2] - base!.halls[lk].bbox[0]) / 4;
+        setView({ x: d[2] - w / 2, y: d[3] - w / 2, w, h: w });
+        setMsg("");
+        return;
+      }
+    }
+    setMsg("찾지 못했어요. 부스 번호나 기업 이름을 확인해 주세요.");
   }
 
   const hall = layer !== "city" ? base.halls[layer] : null;
@@ -149,8 +262,9 @@ export function MapView() {
             onClick={() => {
               setLayer(k);
               setFocus(undefined);
+              setPick(null);
             }}
-            className={`min-h-[3rem] shrink-0 rounded-full px-4 font-bold ${layer === k ? "bg-navy text-white" : "border border-line bg-white text-ink"}`}
+            className={`min-h-[3rem] shrink-0 rounded-full px-4 font-bold chip ${layer === k ? "on" : ""}`}
           >
             {label}
           </button>
@@ -165,7 +279,7 @@ export function MapView() {
           onPointerDown={down}
           onPointerMove={move}
           onPointerUp={up}
-          onPointerCancel={up}
+          onPointerCancel={(e) => up(e, true)}
           onWheel={(e) => zoom(e.deltaY > 0 ? 1.2 : 1 / 1.2)}
           role="group"
           aria-label={layer === "city" ? "라스베이거스 도시 지도" : `${hall?.name} 평면도`}
@@ -215,19 +329,64 @@ export function MapView() {
                 {amen?.exit.map(([x, y], i) => (
                   <circle key={"ex" + i} cx={x} cy={y} r={unit * 0.55} fill="#b42318" />
                 ))}
+                {/* Planned booths, any day, drawn in their own outline: my team's solid navy, the other team's dashed. */}
+                {[...planned.entries()].map(([b, p]) => {
+                  const v = seed!.booths[b];
+                  if (v[2] !== layer || today?.booths.includes(b) || visits[b]) return null;
+                  return p.mine ? (
+                    <path key={"pl" + b} d={v[4]} fill="#d7e4f5" stroke="#0e2f5a" strokeWidth={unit * 0.38} strokeLinejoin="round" />
+                  ) : (
+                    <path key={"pl" + b} d={v[4]} fill="#ffffff" stroke="#6f86a6" strokeWidth={unit * 0.3} strokeDasharray={`${unit * 0.7} ${unit * 0.45}`} strokeLinejoin="round" />
+                  );
+                })}
+                {today?.booths.map((b, i) => {
+                  const v = seed!.booths[b];
+                  if (v[2] !== layer) return null;
+                  return <path key={`tb${b}:${i}`} d={v[4]} fill="#ffd9bf" stroke="#ff7a2f" strokeWidth={unit * 0.42} strokeLinejoin="round" />;
+                })}
+                {/* Booths marked visited on site: green outline in the booth's real shape. */}
+                {Object.entries(visits).map(([b, x]) => {
+                  if (x.layer !== layer) return null;
+                  const d = base.dir?.[layer]?.find((y) => y[0] === b);
+                  const sb = seed?.booths[b];
+                  const shape = d?.[5] ?? sb?.[4];
+                  const cx = d?.[2] ?? sb?.[0];
+                  const cy = d?.[3] ?? sb?.[1];
+                  if (!shape || cx === undefined || cy === undefined) return null;
+                  return (
+                    <g key={"vi" + b}>
+                      <path d={shape} fill="#cdeedd" stroke="#12805c" strokeWidth={unit * 0.5} strokeLinejoin="round" />
+                      <circle cx={cx} cy={cy} r={unit * 1.15} fill="#12805c" stroke="#fff" strokeWidth={unit * 0.25} />
+                      <path d={`M${cx - unit * 0.55} ${cy}l${unit * 0.4} ${unit * 0.4} ${unit * 0.75} -${unit * 0.8}`} fill="none" stroke="#fff" strokeWidth={unit * 0.3} strokeLinecap="round" strokeLinejoin="round" />
+                    </g>
+                  );
+                })}
                 {today?.booths.map((b, i) => {
                   const v = seed!.booths[b];
                   if (v[2] !== layer) return null;
                   return (
                     <g key={`${b}:${i}`} onClick={() => setFocus(b)}>
-                      <path d={v[4]} fill="#ffb547" stroke="#0b1b33" strokeWidth={unit * 0.15} />
-                      <circle cx={v[0]} cy={v[1]} r={unit * 1.6} fill="#0e3566" stroke="#fff" strokeWidth={unit * 0.3} />
-                      <text x={v[0]} y={v[1] + unit * 0.7} fontSize={unit * 2} textAnchor="middle" fill="#fff" fontWeight={700}>
+                      <circle cx={v[0]} cy={v[1]} r={unit * 1.5} fill={visits[b] ? "#12805c" : "#0e2f5a"} stroke="#fff" strokeWidth={unit * 0.3} />
+                      <text x={v[0]} y={v[1] + unit * 0.65} fontSize={unit * 1.8} textAnchor="middle" fill="#fff" fontWeight={700}>
                         {i + 1}
                       </text>
                     </g>
                   );
                 })}
+                {pick &&
+                  pick.layer === layer &&
+                  (() => {
+                    const d = base.dir?.[layer]?.find((y) => y[0] === pick.num)?.[5] ?? seed?.booths[pick.num]?.[4];
+                    return (
+                      <g pointerEvents="none">
+                        {d ? (
+                          <path d={d} fill="#ff7a2f" fillOpacity={0.12} stroke="#ff7a2f" strokeWidth={unit * 0.6} strokeLinejoin="round" />
+                        ) : (
+                          <circle cx={pick.x} cy={pick.y} r={unit * 2.8} fill="#ff7a2f" fillOpacity={0.18} stroke="#ff7a2f" strokeWidth={unit * 0.45} />
+                        )}
+                      </g>
+                    );
+                  })()}
                 {focusBooth && focusBooth[2] === layer && (
                   <circle cx={focusBooth[0]} cy={focusBooth[1]} r={unit * 3.2} fill="none" stroke="#b42318" strokeWidth={unit * 0.5} />
                 )}
@@ -272,7 +431,7 @@ export function MapView() {
           onKeyDown={(e) => e.key === "Enter" && search()}
           placeholder="부스 번호 또는 기업 이름"
           inputMode="search"
-          className="min-h-[3.1rem] min-w-0 flex-1 rounded-2xl border border-line bg-white px-4 text-base"
+          className="min-h-[3.1rem] min-w-0 flex-1 rounded-2xl bg-white card-edge px-4 text-base"
         />
         {query && (
           <button onClick={() => (setQuery(""), setMsg(""))} className="min-h-[3.1rem] shrink-0 rounded-2xl px-3 font-bold text-muted" aria-label="찾는 말 지우기">
@@ -283,39 +442,137 @@ export function MapView() {
       </div>
       {msg && <p className="m-0 font-bold text-alert">{msg}</p>}
 
-      {focusBooth && focusLL && (
-        <Section title={`부스 ${focus}`}>
-          <p className="m-0 mb-3 text-[1.1rem] font-bold">{focusBooth[5]}</p>
-          <div className="flex flex-wrap gap-2">
-            <LinkButton href={googleWalkUrl(focusLL[0], focusLL[1])} external>
-              Google 지도로 길찾기
-            </LinkButton>
-          </div>
-        </Section>
-      )}
+      {(() => {
+        // The booth panel: a booth picked on the plan, or one opened from another screen.
+        const num = pick?.num ?? (focusBooth ? focus : undefined);
+        if (!num) return null;
+        const name = pick?.name ?? focusBooth?.[5] ?? "";
+        const p = planned.get(num.toUpperCase());
+        const visited = !!visits[num];
+        const pt = pick ?? (focusBooth ? { x: focusBooth[0], y: focusBooth[1] } : null);
+        const ll = pt && base ? toLatLng(base, pt.x, pt.y) : focusLL;
+        return (
+          <section aria-label={`부스 ${num}`} className="rounded-[22px] bg-white p-4 card-edge">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <p className="num m-0 text-[0.9rem] font-semibold text-muted">부스 {num}</p>
+                <p className="m-0 text-[1.2rem] font-bold leading-snug">{p?.c.name ?? name}</p>
+                <p className="m-0 mt-1 flex flex-wrap gap-1.5 text-[0.88rem]">
+                  {p ? (
+                    <span className="rounded-full bg-navy px-2.5 py-0.5 font-semibold text-white">{p.c.status === "테크투어" ? `테크투어 · ${p.c.date}` : `${p.c.team}조 방문 계획 · ${p.c.date}`}</span>
+                  ) : (
+                    <span className="rounded-full bg-paper px-2.5 py-0.5 font-semibold text-muted">방문 계획에 없는 부스</span>
+                  )}
+                  {visited && <span className="rounded-full bg-[#12805c] px-2.5 py-0.5 font-semibold text-white">방문함</span>}
+                </p>
+              </div>
+              <button onClick={() => (setPick(null), setFocus(undefined))} className="min-h-[2.75rem] shrink-0 px-2 font-bold text-muted" aria-label="부스 정보 닫기">
+                닫기
+              </button>
+            </div>
+            {(p?.c.short || p?.c.product) && <p className="m-0 mt-2 text-[0.98rem]">{p.c.short || p.c.product}</p>}
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <Button tone={visited ? "secondary" : "ember"} disabled={saving} onClick={() => void markVisited({ num, name: p?.c.name ?? name, layer: pick?.layer ?? focusBooth?.[2] ?? layer }, !visited)}>
+                {visited ? "방문 표시 지우기" : "방문했어요"}
+              </Button>
+              {p ? (
+                <Button tone="secondary" onClick={() => nav.open({ kind: "company", id: p.c.id })}>
+                  기업 정보
+                </Button>
+              ) : (
+                <LinkButton href={`https://www.google.com/search?q=${encodeURIComponent(`${name} CES 2027`)}`} external>
+                  기업 찾아보기
+                </LinkButton>
+              )}
+              <Button tone="secondary" onClick={() => nav.record(p?.c.id)}>
+                이 부스 기록
+              </Button>
+              {ll && (
+                <LinkButton href={googleWalkUrl(ll[0], ll[1])} external>
+                  길찾기
+                </LinkButton>
+              )}
+            </div>
+          </section>
+        );
+      })()}
+
+      {layer !== "city" &&
+        (() => {
+          // This hall's planned booths and the ones marked visited, as a list to jump from.
+          const rows = [...planned.entries()]
+            .filter(([b]) => seed!.booths[b][2] === layer)
+            .sort((x, y) => Number(y[1].mine) - Number(x[1].mine) || String(x[1].c.date).localeCompare(String(y[1].c.date)));
+          const extra = Object.entries(visits).filter(([b, v]) => v.layer === layer && !planned.has(b));
+          if (!rows.length && !extra.length) return null;
+          const open = (b: string, name: string) => {
+            const v = seed!.booths[b] ?? null;
+            const d = base.dir?.[layer]?.find((y) => y[0] === b);
+            const x = v ? v[0] : d?.[2];
+            const y = v ? v[1] : d?.[3];
+            if (x === undefined || y === undefined) return;
+            setFocus(undefined);
+            setPick({ num: b, name, x, y, layer });
+            const w = frame.w / 3;
+            setView({ x: x - w / 2, y: y - (w * frame.h) / frame.w / 2, w, h: (w * frame.h) / frame.w });
+          };
+          return (
+            <section aria-label="이 홀의 부스 목록" className="rounded-[22px] bg-white px-4 py-2 card-edge">
+              <h3 className="m-0 py-2 text-[1rem] font-bold">이 홀에서 갈 곳</h3>
+              <ul className="m-0 list-none p-0">
+                {rows.map(([b, p]) => (
+                  <li key={b} className="border-t border-line first:border-0">
+                    <button onClick={() => open(b, p.c.name)} className="flex min-h-[3rem] w-full items-center gap-3 py-2 text-left">
+                      <span className={`inline-block h-3.5 w-3.5 shrink-0 rounded-full ${visits[b] ? "bg-[#12805c]" : p.mine ? "bg-navy" : "border-2 border-navy bg-white"}`} />
+                      <span className="min-w-0 flex-1">
+                        <b className={p.mine ? "" : "text-muted"}>{p.c.name}</b>
+                        <span className="num block text-[0.85rem] text-muted">
+                          {b} · {p.c.status === "테크투어" ? "테크투어" : `${p.c.team}조`} {p.c.date}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+                {extra.map(([b, v]) => (
+                  <li key={b} className="border-t border-line first:border-0">
+                    <button onClick={() => open(b, v.name)} className="flex min-h-[3rem] w-full items-center gap-3 py-2 text-left">
+                      <span className="inline-block h-3.5 w-3.5 shrink-0 rounded-full bg-[#12805c]" />
+                      <span className="min-w-0 flex-1">
+                        <b>{v.name}</b>
+                        <span className="num block text-[0.85rem] text-muted">{b} · 현장에서 추가</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })()}
 
       {layer !== "city" && (
-        <p className="m-0 flex flex-wrap items-center gap-2 text-[0.95rem] text-muted">
-          <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-navy text-[0.8rem] font-bold text-white">1</span> 오늘 방문 순서(주황 칸) <Pill tone="ok">WC</Pill> 화장실 <span className="inline-block h-3 w-3 rounded-full bg-alert" /> 출구
-          <span className="ml-1">파란 점선: 오늘 걷는 길</span>
-        </p>
+        <div className="rounded-[20px] bg-white px-4 py-3 text-[0.92rem] card-edge">
+          <ul className="m-0 grid list-none grid-cols-2 gap-x-3 gap-y-2 p-0">
+            <li className="flex items-center gap-2"><i className="inline-block h-4 w-6 rounded-[3px] border-[2.5px] border-[#ff7a2f] bg-[#ffd9bf]" />오늘 갈 부스(번호 순)</li>
+            <li className="flex items-center gap-2"><i className="inline-block h-4 w-6 rounded-[3px] border-[2.5px] border-[#12805c] bg-[#cdeedd]" />방문한 부스</li>
+            <li className="flex items-center gap-2"><i className="inline-block h-4 w-6 rounded-[3px] border-[2.5px] border-navy bg-[#d7e4f5]" />우리 조 다른 날</li>
+            <li className="flex items-center gap-2"><i className="inline-block h-4 w-6 rounded-[3px] border-2 border-dashed border-[#6f86a6] bg-white" />다른 조 계획</li>
+            <li className="flex items-center gap-2"><Pill tone="ok">WC</Pill>화장실</li>
+            <li className="flex items-center gap-2"><i className="inline-block h-3 w-3 rounded-full bg-alert" />출구</li>
+          </ul>
+          <p className="m-0 mt-2 text-muted">아무 부스나 누르면 기업 이름이 나와요. 들른 곳은 '방문했어요'로 남겨요.</p>
+        </div>
       )}
 
       <Section title="위치 공유">
         <p className="m-0 mb-3">{shareStatusText[nav.shareStatus]}</p>
         {shareOn ? (
           <div className="flex flex-col gap-3">
-            <p className="m-0 font-bold">
-              지금 방식: {settings.shareMode === "24h" ? "24시간 공유" : `일과 중만(${hhmm(DAY_FROM)}~${hhmm(DAY_TO)})`}
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              <Button tone="secondary" onClick={() => startShare(settings.shareMode === "24h" ? "day" : "24h")}>
-                {settings.shareMode === "24h" ? "일과 중만으로" : "24시간으로"}
-              </Button>
+            <p className="m-0 font-bold">지금 방식: 24시간 공유</p>
+            <div className="grid grid-cols-1 gap-2">
               <Button
                 tone="secondary"
                 onClick={async () => {
-                  if (settings.sharePaused) return startShare(settings.shareMode);
+                  if (settings.sharePaused) return startShare("24h");
                   await setSettings({ sharePaused: true });
                   await sendShareOff();
                 }}
@@ -354,12 +611,7 @@ export function MapView() {
             <p className="m-0 text-muted">
               켜면 공유를 켠 참관단(A·B조 모두)끼리 서로의 위치가 지도에 보여요. 위치는 30분이 지나면 지워지고, 출장 기간(1/5~1/9)에 미국 안에서만 보내요.
             </p>
-            <div className="grid grid-cols-1 gap-2">
-              <Button onClick={() => startShare("24h")}>24시간 공유(호텔 포함)</Button>
-              <Button tone="secondary" onClick={() => startShare("day")}>
-                일과 중만({hhmm(DAY_FROM)}~{hhmm(DAY_TO)})
-              </Button>
-            </div>
+            <Button onClick={() => startShare("24h")}>24시간 공유 켜기(호텔 포함)</Button>
           </div>
         )}
       </Section>

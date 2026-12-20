@@ -110,13 +110,16 @@ export function Record({ shared }: { shared?: { url?: string; text?: string; tit
         <h1 className="m-0 text-[1.4rem] font-bold">무엇을 기록할까요?</h1>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {KINDS.map((k) => (
-            <button key={k.kind} onClick={() => setKind(k.kind)} className="flex min-h-[7.5rem] flex-col items-center justify-center gap-2 rounded-3xl border border-line bg-white p-4 text-navy active:bg-paper">
+            <button key={k.kind} onClick={() => setKind(k.kind)} className="flex min-h-[7.5rem] flex-col items-center justify-center gap-2 rounded-3xl bg-white card-edge p-4 text-navy active:bg-paper">
               <Icon name={k.icon} size={34} />
               <span className="text-[1.15rem] font-bold text-ink">{k.label}</span>
               <span className="text-[0.85rem] text-muted">{k.hint}</span>
             </button>
           ))}
         </div>
+        <p className="m-0 text-[0.92rem] leading-relaxed text-muted">
+          기록은 인터넷이 되면 저절로 보내져요. 사진·파일은 관리자 드라이브의 '01_수집 › 내 이름 폴더 › 날짜'에 쌓이고, 일과 후 요청하면 AI가 기업별로 나눠 정리해요.
+        </p>
       </div>
     );
   }
@@ -175,7 +178,7 @@ export function Record({ shared }: { shared?: { url?: string; text?: string; tit
       )}
 
       <Section title={kind === "receipt" ? "어느 기업 일로 쓴 돈인가요?(선택)" : "어느 기업 기록인가요?"}>
-        <select value={companyId} onChange={(e) => setCompanyId(e.target.value)} className="min-h-[3.1rem] w-full rounded-2xl border border-line bg-white px-3 text-base">
+        <select value={companyId} onChange={(e) => setCompanyId(e.target.value)} className="min-h-[3.1rem] w-full rounded-2xl bg-white card-edge px-3 text-base">
           <option value="">나중에 정할게요</option>
           {companies.map((c) => (
             <option key={c.id} value={c.id}>

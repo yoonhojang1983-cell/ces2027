@@ -15,14 +15,19 @@ export function haptic(kind: keyof typeof PATTERN = "tap") {
   }
 }
 
-/** One listener for the whole app: every button, link, tab and switch answers a touch. */
+/**
+ * One listener for the whole app: a tap on a button, link, tab, switch or card answers with a short
+ * vibration. It listens to "click", which the browser fires only for a real tap, so a finger that
+ * lands on a card to scroll the list does not buzz.
+ */
 export function installTapHaptics() {
-  const onDown = (e: PointerEvent) => {
-    if (e.pointerType === "mouse") return;
-    const el = (e.target as Element | null)?.closest?.('button, a[href], [role="tab"], [role="radio"], select, label');
+  const onClick = (e: MouseEvent) => {
+    if (e.detail === 0) return; // keyboard "click"
+    const el = (e.target as Element | null)?.closest?.('button, a[href], [role="tab"], [role="radio"], [role="button"], select, label');
     if (!el || (el as HTMLButtonElement).disabled || el.getAttribute("aria-disabled") === "true") return;
+    if (el.closest("[data-no-haptic]")) return;
     haptic("tap");
   };
-  document.addEventListener("pointerdown", onDown, { passive: true });
-  return () => document.removeEventListener("pointerdown", onDown);
+  document.addEventListener("click", onClick, { capture: true, passive: true });
+  return () => document.removeEventListener("click", onClick, { capture: true });
 }

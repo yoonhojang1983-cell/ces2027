@@ -52,6 +52,8 @@ function Tile({ c, big }: { c: Company; big?: boolean }) {
   );
 }
 
+const dayNo = (d?: string) => (d ? Number(d.split("/")[1]) || 99 : 99);
+
 export function Companies() {
   const { seed, me } = useApp();
   const nav = useNav();
@@ -63,8 +65,20 @@ export function Companies() {
     return allCompanies(seed)
       .filter((c) => f === "all" || (f === "mine" ? c.team === me?.team : f === "media" ? hasMedia(c.links) : c.status === f))
       .filter((c) => !k || [c.name, c.product, c.booth, c.summary, c.short].some((v) => String(v ?? "").toLowerCase().includes(k)))
-      .sort((a, b) => (a.team === me?.team ? 0 : 1) - (b.team === me?.team ? 0 : 1) || a.name.localeCompare(b.name));
+      .sort((a, b) => dayNo(a.date) - dayNo(b.date) || a.name.localeCompare(b.name));
   }, [seed, q, f, me]);
+  // My team's companies come first, then the joint tech tours, then the other team, then the rest.
+  const groups = useMemo(() => {
+    const t = me?.team;
+    const other = t === "A" ? "B" : "A";
+    const g: { key: string; title: string; mine?: boolean; items: Company[] }[] = [
+      { key: "mine", title: `우리 조(${t}조) 방문`, mine: true, items: list.filter((c) => c.team === t && c.status !== "테크투어") },
+      { key: "tour", title: "테크투어(함께)", items: list.filter((c) => c.status === "테크투어") },
+      { key: "other", title: `${other}조 방문`, items: list.filter((c) => c.team === other && c.status !== "테크투어") },
+      { key: "rest", title: "그 밖의 후보", items: list.filter((c) => c.status !== "테크투어" && c.team !== t && c.team !== other) },
+    ];
+    return g.filter((x) => x.items.length);
+  }, [list, me]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -79,7 +93,7 @@ export function Companies() {
       <p className="m-0 px-1 text-[0.9rem] text-muted">{list.length}개사</p>
       <div className="scroll-x flex gap-2 overflow-x-auto pb-1">
         {FILTERS.map(([k, label]) => (
-          <button key={k} onClick={() => setF(k)} className={`min-h-[2.9rem] shrink-0 rounded-full px-4 font-bold ${f === k ? "bg-night text-white" : "bg-white text-ink ring-1 ring-ink/10"}`}>
+          <button key={k} onClick={() => setF(k)} className={`min-h-[2.9rem] shrink-0 rounded-full px-4 font-bold ${f === k ? "chip on" : "chip"}`}>
             {label}
           </button>
         ))}
@@ -87,31 +101,38 @@ export function Companies() {
       {list.length === 0 ? (
         <Empty text="찾는 기업이 없어요. 이름을 다시 확인하거나 기록에서 '나중에 정할게요'로 남겨 주세요." action={<Button onClick={() => nav.record()}>기록 남기기</Button>} />
       ) : (
-        <ul className="m-0 list-none rounded-[22px] bg-white px-3 py-1 ring-1 ring-ink/[0.06]">
-          {list.map((c) => (
-            <li key={c.id} className="border-t border-line first:border-0">
-              <button onClick={() => nav.open({ kind: "company", id: c.id })} className="flex w-full items-center gap-3 py-3 text-left">
-                <Tile c={c} />
-                <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-x-2">
-                    <b className="text-[1.08rem]">{c.name}</b>
-                    {c.status === "테크투어" ? <Pill tone="amber">테크투어</Pill> : c.status !== "방문" && <Pill>{c.status}</Pill>}
-                  </span>
-                  <span className="block truncate text-[0.95rem]">{c.short || c.product || c.summary}</span>
-                  <span className="block text-[0.88rem] text-muted">
-                    {c.team && `${c.team}조 `}
-                    {c.date && <span className="num">{c.date} </span>}
-                    {c.booth && c.booth !== "미확인" && (
-                      <>
-                        · 부스 <span className="num">{c.booth}</span>
-                      </>
-                    )}
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        groups.map((g) => (
+          <section key={g.key} aria-label={g.title} className="flex flex-col gap-2">
+            <h2 className={`m-0 flex items-baseline justify-between px-1 pt-1 text-[1.02rem] font-bold ${g.mine ? "text-ink" : "text-muted"}`}>
+              {g.title}
+              <span className="num text-[0.9rem] font-semibold text-muted">{g.items.length}개사</span>
+            </h2>
+            <ul className={`m-0 list-none rounded-[22px] bg-white px-3 py-1 ring-1 ${g.mine ? "ring-navy/25" : "ring-ink/[0.06]"}`}>
+              {g.items.map((c) => (
+                <li key={c.id} className="border-t border-line first:border-0">
+                  <button onClick={() => nav.open({ kind: "company", id: c.id })} className="flex w-full items-center gap-3 py-3 text-left">
+                    <Tile c={c} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-x-2">
+                        <b className="text-[1.08rem]">{c.name}</b>
+                        {c.status !== "방문" && c.status !== "테크투어" && <Pill>{c.status}</Pill>}
+                      </span>
+                      <span className="block truncate text-[0.95rem]">{c.short || c.product || c.summary}</span>
+                      <span className="block text-[0.88rem] text-muted">
+                        {c.date && <span className="num">{c.date} </span>}
+                        {c.booth && c.booth !== "미확인" && (
+                          <>
+                            · 부스 <span className="num">{c.booth}</span>
+                          </>
+                        )}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))
       )}
     </div>
   );
@@ -188,7 +209,7 @@ function LinksList({ l }: { l: CompanyLinks }) {
     }
   };
   return (
-    <section className="rounded-[22px] bg-white px-4 py-1 ring-1 ring-ink/[0.06]" aria-label="공식 자료">
+    <section className="rounded-[22px] bg-white px-4 py-1 card-edge" aria-label="공식 자료">
       {LINK_ROWS.filter(([k]) => l[k]).map(([k, label, icon]) => (
         <a key={k} href={l[k]} target="_blank" rel="noopener noreferrer" className="flex min-h-[3.6rem] items-center gap-3 border-t border-line py-2 text-ink no-underline first:border-0">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-paper text-navy">

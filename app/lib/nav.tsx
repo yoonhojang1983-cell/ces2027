@@ -11,6 +11,7 @@ export type Overlay =
   | { kind: "settings" }
   | { kind: "company"; id: string }
   | { kind: "mates" }
+  | { kind: "amenities"; at?: import("./route").StopKey }
   | null;
 
 export interface Nav {

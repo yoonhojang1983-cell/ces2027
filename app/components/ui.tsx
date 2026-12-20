@@ -2,11 +2,11 @@ import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode 
 
 type Tone = "primary" | "secondary" | "danger" | "quiet" | "ember" | "ghost";
 const tones: Record<Tone, string> = {
-  primary: "bg-navy text-white active:bg-deep",
-  ember: "bg-ember text-white active:brightness-95",
+  primary: "btn-primary",
+  ember: "btn-ember",
   ghost: "bg-white/10 text-white border border-white/25 active:bg-white/20",
-  secondary: "bg-white text-navy border border-navy/30 active:bg-paper",
-  danger: "bg-alert text-white active:brightness-90",
+  secondary: "btn-secondary",
+  danger: "btn-danger",
   quiet: "bg-transparent text-navy underline underline-offset-4",
 };
 
@@ -36,7 +36,7 @@ export function LinkButton({ href, children, tone = "secondary", className = "",
 
 export function Section({ title, children, right }: { title?: string; children: ReactNode; right?: ReactNode }) {
   return (
-    <section className="rounded-[22px] bg-white p-5 ring-1 ring-ink/[0.06]">
+    <section className="card p-5">
       {(title || right) && (
         <div className="mb-3 flex items-center justify-between gap-3">
           {title && <h2 className="m-0 text-[1rem] font-semibold text-muted">{title}</h2>}
@@ -120,7 +120,7 @@ export function ToastHost() {
 
 export function Empty({ text, action }: { text: string; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-4 rounded-[22px] bg-white p-8 text-center ring-1 ring-ink/[0.06]">
+    <div className="flex flex-col items-center gap-4 rounded-[22px] bg-white p-8 text-center card-edge">
       <img src={`${import.meta.env.BASE_URL}art/empty-notes.webp`} alt="" className="h-24 w-24 object-contain" />
       <p className="m-0 text-muted">{text}</p>
       {action}

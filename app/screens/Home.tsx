@@ -12,7 +12,7 @@ import { useLiveQuery } from "../lib/live";
 import { ago } from "../lib/location";
 import { useNav } from "../lib/nav";
 import { boothOf, companyForItem, daySchedule, googleWalkUrl, tripDates } from "../lib/plan";
-import { googleGoUrl, stopOfText, walking } from "../lib/route";
+import { googleGoUrl, stopOfText, textOf, walking } from "../lib/route";
 import { useApp } from "../lib/store";
 import { enqueue } from "../lib/sync";
 import { dateLabel, dow, hhmm, lastShuttle, nowMs, spanText, toMinutes } from "../lib/time";
@@ -48,7 +48,9 @@ function matesOf(news: News | null, seed: Seed | null, base: MapBase | null, me:
     acc: l.acc,
     me: l.me,
   }));
-  return { mates, list: list.sort((a, b) => Number(b.me) - Number(a.me) || b.at - a.at) };
+  // Me first, then my own team, then the others; newest first within each.
+  const mine = (t: string) => Number(t === me?.team);
+  return { mates, list: list.sort((a, b) => Number(b.me) - Number(a.me) || mine(b.team) - mine(a.team) || b.at - a.at) };
 }
 
 function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (m: Mode) => void }) {
@@ -118,7 +120,7 @@ function Field({ day }: { day: Day }) {
   const { mates } = useMates();
   const stops = useMemo(() => (base && seed ? placeStops(base, seed, v.stops) : []), [base, seed, v.stops]);
   const main = v.now ?? v.next;
-  const headIdx = main ? stopIndexFor(v.stops, main.place, v.preview ? 0 : v.stops.length - 1) : 0;
+  const headIdx = main ? stopIndexFor(v.stops, textOf(main), v.preview ? 0 : v.stops.length - 1) : 0;
   const company = main && companyForItem(seed!, main);
   const booth = main && boothOf(main.place);
   const mainStop = v.stops[headIdx];
@@ -175,7 +177,7 @@ function Field({ day }: { day: Day }) {
         ))}
 
         {v.preview && (
-          <div className="flex items-center gap-3 rounded-[20px] bg-white p-3 ring-1 ring-ink/[0.06]">
+          <div className="flex items-center gap-3 rounded-[20px] bg-white p-3 card-edge">
             <img src={art("art/mode-field.webp")} alt="" className="h-16 w-16 shrink-0 object-contain" />
             <p className="m-0 text-[0.98rem]">
               출장 전이에요. <b className="num">{dateLabel(v.date)}</b> 일정을 미리 보여 드려요.
@@ -184,7 +186,7 @@ function Field({ day }: { day: Day }) {
         )}
 
         {main ? (
-          <article className="rounded-[24px] bg-white p-5 shadow-[0_18px_40px_-28px_rgba(10,30,60,0.55)] ring-1 ring-ink/[0.06]">
+          <article className="rounded-[24px] bg-white p-5 shadow-[0_18px_40px_-28px_rgba(10,30,60,0.55)] card-edge">
             <div className="flex items-baseline justify-between gap-3">
               <p className="m-0 text-[1rem] font-bold text-ember">
                 {v.now ? "지금" : "다음"}
@@ -246,8 +248,18 @@ function Field({ day }: { day: Day }) {
 
         <DayStrip day={day} active={headIdx} />
 
+        <button onClick={() => nav.open({ kind: "amenities", at: mainStop?.key })} className="flex min-h-[3.6rem] items-center gap-3 rounded-[20px] bg-white px-4 text-left card-edge">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-paper text-navy">
+            <Icon name="food" size={22} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <b className="block">근처 식당·카페·편의점</b>
+            <span className="block truncate text-[0.88rem] text-muted">{mainStop ? `${mainStop.key === "hotel" ? "호텔" : mainStop.name} 주변` : "지금 있는 곳 주변"} · 걸어서 몇 분인지 보여요</span>
+          </span>
+        </button>
+
         {later.length > 0 && (
-          <section className="rounded-[22px] bg-white px-5 py-3 ring-1 ring-ink/[0.06]">
+          <section className="rounded-[22px] bg-white px-5 py-3 card-edge">
             <h2 className="m-0 py-1 text-[1rem] font-semibold text-muted">이어서</h2>
             <ul className="m-0 list-none p-0">
               {later.map((s) => (
@@ -307,7 +319,7 @@ export function DayStrip({ day, active }: { day: Day; active?: number }) {
           return (
             <li key={`${st.key}${i}`} className="flex shrink-0 items-center gap-2">
               {prev && <span className="text-[0.8rem] font-semibold text-muted">{walking(prev.key, st.key) ? "도보" : "셔틀"}</span>}
-              <div className={`flex w-[8.6rem] flex-col overflow-hidden rounded-[18px] ${on ? "bg-night text-white" : "bg-white ring-1 ring-ink/[0.06]"}`}>
+              <div className={`flex w-[8.6rem] flex-col overflow-hidden rounded-[18px] ${on ? "bg-night text-white" : "bg-white card-edge"}`}>
                 <div className="flex h-[5rem] items-end justify-center px-2 pt-2">
                   {VENUE_ART[st.key] ? (
                     <img src={art(VENUE_ART[st.key]!)} alt="" className="h-full w-full object-contain drop-shadow-[0_6px_8px_rgba(10,30,60,0.18)]" />
@@ -366,7 +378,7 @@ function Review({ day }: { day: Day }) {
       </div>
 
       <div className="relative z-10 -mt-7 flex flex-col gap-4 rounded-t-[28px] bg-paper px-3 pb-2 pt-4">
-        <dl className="m-0 grid grid-cols-3 rounded-[22px] bg-white py-4 ring-1 ring-ink/[0.06]">
+        <dl className="m-0 grid grid-cols-3 rounded-[22px] bg-white py-4 card-edge">
           {(
             [
               ["방문", `${done}/${visits.length}`],
@@ -381,7 +393,7 @@ function Review({ day }: { day: Day }) {
           ))}
         </dl>
 
-        <section className="rounded-[22px] bg-white px-5 py-3 ring-1 ring-ink/[0.06]">
+        <section className="rounded-[22px] bg-white px-5 py-3 card-edge">
           <h2 className="m-0 py-1 text-[1rem] font-semibold text-muted">오늘 방문 일정</h2>
           {visits.length === 0 ? (
             <p className="m-0 py-2 text-muted">오늘은 기업 방문 일정이 없어요.</p>
@@ -441,7 +453,7 @@ function Review({ day }: { day: Day }) {
         </section>
 
         {nextItems.length > 0 && (
-          <section className="rounded-[22px] bg-white px-5 py-3 ring-1 ring-ink/[0.06]">
+          <section className="rounded-[22px] bg-white px-5 py-3 card-edge">
             <h2 className="m-0 py-1 text-[1rem] font-semibold text-muted">
               내일 <span className="num">{tomorrow}</span> {dow(tomorrow)}요일 첫 일정
             </h2>
@@ -460,7 +472,7 @@ function Review({ day }: { day: Day }) {
         )}
 
         {base && stops.length > 1 && (
-          <section className="overflow-hidden rounded-[22px] ring-1 ring-ink/[0.06]">
+          <section className="overflow-hidden rounded-[22px] card-edge">
             <button onClick={() => nav.open({ kind: "mates" })} className="press-flat block w-full text-left" aria-label="지도 크게 보기">
               <CityMap base={base} stops={stops} mates={mates} done={stops.length} className="h-52" inset={{ top: 12, bottom: 12, left: 12, right: 12 }} label="오늘 다녀온 길과 동료 위치" />
               <span className="flex items-center justify-between bg-white px-4 py-3 text-[0.95rem] text-muted">
@@ -483,7 +495,7 @@ export function MatesSheet({ onClose }: { onClose: () => void }) {
   const { mates, list } = useMates();
   const stops = useMemo(() => (base && seed && day.view ? placeStops(base, seed, day.view.stops) : []), [base, seed, day.view]);
   const v = day.view;
-  const head = v && (v.now ?? v.next) ? stopIndexFor(v.stops, (v.now ?? v.next)!.place, 0) : undefined;
+  const head = v && (v.now ?? v.next) ? stopIndexFor(v.stops, textOf((v.now ?? v.next)!), 0) : undefined;
   if (!base) return null;
   return (
     <Sheet title="지도 크게 보기" onClose={onClose} wide>
@@ -502,7 +514,7 @@ export function MatesSheet({ onClose }: { onClose: () => void }) {
           <span>흐린 점: 10분 넘은 위치</span>
         </p>
         {!settings.share ? (
-          <div className="rounded-[22px] bg-white p-5 ring-1 ring-ink/[0.06]">
+          <div className="rounded-[22px] bg-white p-5 card-edge">
             <p className="m-0 mb-3">위치 공유를 켠 사람끼리만 서로의 위치가 보여요. 위치는 30분이 지나면 지워지고, 출장 기간(1/5~1/9)에 미국 안에서만 보내요.</p>
             <Button className="w-full" onClick={() => setSettings({ share: true, shareMode: "24h", sharePaused: false, shareSince: Date.now() })}>
               위치 공유 켜기
@@ -511,7 +523,7 @@ export function MatesSheet({ onClose }: { onClose: () => void }) {
         ) : list.length === 0 ? (
           <p className="m-0 rounded-[22px] bg-white p-5 text-muted">지금 보이는 사람이 없어요. 공유를 켠 사람끼리만 보여요.</p>
         ) : (
-          <ul className="m-0 list-none rounded-[22px] bg-white px-5 py-1 ring-1 ring-ink/[0.06]">
+          <ul className="m-0 list-none rounded-[22px] bg-white px-5 py-1 card-edge">
             {list.map((l) => (
               <li key={l.id} className="flex items-center justify-between gap-3 border-t border-line py-3 first:border-0">
                 <span>

@@ -40,18 +40,13 @@ export function useLocationShare() {
     if (settings.sharePaused) return setStatus("paused");
     const n = lvNow();
     if (!isTripDay(n)) return setStatus("outside_dates");
-    const offHours = () => {
-      const m = lvNow().minutes;
-      return settings.shareMode === "day" && (m < DAY_FROM || m >= DAY_TO);
-    };
-    if (offHours()) return setStatus("outside_hours");
+    // Since v0.3.0 there is one mode: all day (an older "daytime only" choice now shares all day too).
     if (!("geolocation" in navigator)) return setStatus("denied");
     setStatus("waiting");
     const id = navigator.geolocation.watchPosition(
       (p) => {
-        // Re-check every time: an app left open must stop at the end of the day or of the trip.
+        // Re-check every time: an app left open must stop at the end of the trip.
         if (!isTripDay(lvNow())) return setStatus("outside_dates");
-        if (offHours()) return setStatus("outside_hours");
         if (!inUS(p.coords.latitude, p.coords.longitude)) return setStatus("outside_us");
         setStatus("on");
         const prev = last.current;

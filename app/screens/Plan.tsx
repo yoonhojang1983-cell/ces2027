@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { CityMap } from "../components/CityMap";
 import { Icon } from "../components/Icon";
 import { art, stopIndexFor, useClock, VENUE_ART } from "../lib/day";
-import { placeStops } from "../lib/geo";
+import { legOf, legText, placeStops } from "../lib/geo";
 import { useNav, type PlanView } from "../lib/nav";
 import { boothOf, companyForItem, daySchedule, endOf, focusDate, tripDates } from "../lib/plan";
 import { dayStops, googleDayUrl, googleGoUrl, stopInfo, stopOfText, textOf, walking, type Stop, type StopKey } from "../lib/route";
@@ -65,7 +65,7 @@ export function Plan() {
   if (!seed || !me || !day) return <p className="m-0 rounded-[22px] bg-white p-5">일정을 받는 중이에요.</p>;
   const view = nav.planView;
   const nowItem = isToday ? day.items.find((s) => toMinutes(s.start) <= clock.minutes && clock.minutes < endOf(s)) : undefined;
-  const nextIdx = isToday ? Math.max(0, stopIndexFor(day.stops, (nowItem ?? day.items.find((s) => toMinutes(s.start) > clock.minutes))?.place, day.stops.length - 1)) : undefined;
+  const nextIdx = isToday ? Math.max(0, stopIndexFor(day.stops, ((x) => (x ? textOf(x) : undefined))(nowItem ?? day.items.find((s) => toMinutes(s.start) > clock.minutes)), day.stops.length - 1)) : undefined;
 
   return (
     <div className="-mx-3 -mt-4 flex flex-col">
@@ -106,63 +106,97 @@ export function Plan() {
         <CityMap base={base} stops={mapStops} next={nextIdx} done={nextIdx} interactive className="h-[46dvh] min-h-[300px]" inset={{ top: 16, right: 68, bottom: 28, left: 16 }} label={`${d} ${me.team}조 동선 지도`} />
       )}
 
-      {view === "google" && <GoogleDay mid={seed.mymaps} stops={day.stops} />}
+      {view === "google" && <GoogleDay mid={seed.mymaps} stops={day.stops} title={`${d} ${me.team}조 동선`} />}
 
       {view === "booth" ? (
         <div className="px-3 pt-4">
-          <MapView />
+          <MapView date={d} />
         </div>
       ) : (
-        <Timeline groups={day.groups} stops={day.stops} nowId={nowItem?.id} past={(s) => isToday && endOf(s) <= clock.minutes} openCompany={(id) => nav.open({ kind: "company", id })} />
+        <>
+          <DayBar items={day.items} groups={day.groups} date={d} now={isToday ? clock.minutes : undefined} onPick={(id) => document.getElementById(`it-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" })} />
+          <Timeline groups={day.groups} stops={day.stops} nowId={nowItem?.id} past={(s) => isToday && endOf(s) <= clock.minutes} openCompany={(id) => nav.open({ kind: "company", id })} />
+        </>
       )}
     </div>
   );
 }
 
-function GoogleDay({ mid, stops }: { mid?: string; stops: Stop[] }) {
+/** Google's own map of one day's buildings in order, drawn by Google along the roads (keyless embed). */
+function dayEmbedUrl(stops: Stop[]) {
+  const [first, ...rest] = stops.map((s) => encodeURIComponent(s.query));
+  return `https://www.google.com/maps?saddr=${first}&daddr=${rest.join("+to:")}&dirflg=d&hl=ko&output=embed`;
+}
+
+function GoogleDay({ mid, stops, title }: { mid?: string; stops: Stop[]; title: string }) {
+  // "day": only this day and this team, as Google directions; "all": the delegation's My Maps map.
+  const [mode, setMode] = useState<"day" | "all">("day");
   // The frame reports "loaded" before Google draws its tiles; keep the cover a moment longer.
   const [loaded, setLoaded] = useState(false);
+  const src = mode === "day" ? dayEmbedUrl(stops) : `https://www.google.com/maps/d/embed?mid=${encodeURIComponent(mid ?? "")}&ehbc=2E312F&ll=36.1205,-115.1640&z=13`;
+  // Offline, or nothing after 12 s: say so and point to what works without Google.
+  const [stuck, setStuck] = useState(false);
+  useEffect(() => {
+    setLoaded(false);
+    setStuck(false);
+    const t = setTimeout(() => setStuck(true), 12_000);
+    return () => clearTimeout(t);
+  }, [src]);
+  const offline = typeof navigator !== "undefined" && !navigator.onLine;
   return (
     <div className="flex flex-col bg-night">
-      {mid ? (
-        <div className="relative h-[52dvh] min-h-[320px] bg-[#e8eaed]">
-          <div className={`pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-night text-white/80 transition-opacity duration-500 ${loaded ? "opacity-0" : "opacity-100"}`} aria-hidden={loaded}>
-            <span className="h-9 w-9 animate-spin rounded-full border-[3px] border-white/20 border-t-sky" />
-            Google 지도를 여는 중이에요
-          </div>
-          <iframe
-            title="참관단 일정 지도(Google 내 지도)"
-            src={`https://www.google.com/maps/d/embed?mid=${encodeURIComponent(mid)}&ehbc=2E312F&ll=36.1205,-115.1640&z=13`}
-            className="absolute inset-0 h-full w-full border-0"
-            onLoad={() => setTimeout(() => setLoaded(true), 1800)}
-            referrerPolicy="no-referrer-when-downgrade"
-          />
-        </div>
-      ) : (
-        <p className="m-0 px-4 py-6 text-white/80">관리자가 참관단 Google 지도를 연결하면 여기에 보여요.</p>
-      )}
-      <div className="flex flex-wrap gap-2 px-3 py-3">
-        <a href={googleDayUrl(stops)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[3rem] flex-1 items-center justify-center gap-2 rounded-2xl bg-white px-4 font-bold text-night no-underline">
-          <Icon name="pin" size={20} /> 이 날 동선 길안내
-        </a>
-        {mid && (
-          <a href={`https://www.google.com/maps/d/viewer?mid=${encodeURIComponent(mid)}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[3rem] flex-1 items-center justify-center gap-2 rounded-2xl px-4 font-bold text-white no-underline ring-1 ring-white/30">
-            <Icon name="external" size={20} /> Google 지도에서 열기
-          </a>
+      <div className="flex items-center gap-2 px-3 pb-3">
+        {(
+          [
+            ["day", title],
+            ["all", "참관단 전체 지도"],
+          ] as const
+        ).map(([k, label]) =>
+          k === "all" && !mid ? null : (
+            <button key={k} onClick={() => setMode(k)} aria-pressed={mode === k} className={`min-h-[2.75rem] rounded-full px-4 text-[0.95rem] font-bold ${mode === k ? "bg-sky text-night" : "text-white/80 ring-1 ring-white/25"}`}>
+              {label}
+            </button>
+          ),
         )}
       </div>
-      {mid && <p className="m-0 px-4 pb-3 text-[0.88rem] text-white/65">지도가 안 보이면 관리자가 공유한 Google 계정으로 로그인했는지 확인해 주세요. 지도 왼쪽 위 목록에서 날짜·조를 골라 볼 수 있어요.</p>}
+      <div className="relative h-[54dvh] min-h-[320px] bg-[#e8eaed]">
+        <div className={`pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-night text-white/80 transition-opacity duration-500 ${loaded ? "opacity-0" : "opacity-100"}`} aria-hidden={loaded}>
+          {offline || stuck ? (
+            <span className="max-w-[18rem] px-4 text-center">
+              {offline ? "인터넷이 없어 Google 지도를 열 수 없어요." : "Google 지도가 열리지 않아요."} 위쪽 [동선] 탭은 인터넷 없이도 보여요.
+            </span>
+          ) : (
+            <>
+              <span className="h-9 w-9 animate-spin rounded-full border-[3px] border-white/20 border-t-sky" />
+              Google 지도를 여는 중이에요
+            </>
+          )}
+        </div>
+        <iframe key={src} title={mode === "day" ? `${title} Google 지도` : "참관단 일정 지도(Google 내 지도)"} src={src} className="absolute inset-0 h-full w-full border-0" onLoad={() => setTimeout(() => (setLoaded(true), setStuck(false)), 1500)} referrerPolicy="no-referrer-when-downgrade" />
+      </div>
+      <div className="flex flex-wrap gap-2 px-3 py-3">
+        <a href={googleDayUrl(stops)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[3rem] flex-1 items-center justify-center gap-2 rounded-2xl bg-white px-4 font-bold text-night no-underline">
+          <Icon name="pin" size={20} /> Google 지도 앱으로 길안내
+        </a>
+      </div>
+      <p className="m-0 px-4 pb-3 text-[0.88rem] text-white/65">
+        {mode === "day"
+          ? "고른 날짜, 우리 조가 가는 건물 순서대로 Google이 차로 가는 길을 그려요. 실제 셔틀 노선과는 다를 수 있어요."
+          : "모든 날짜·두 조의 동선이 함께 보여요. 안 보이면 관리자가 공유한 Google 계정으로 로그인했는지 확인해 주세요."}
+      </p>
     </div>
   );
 }
 
 function Timeline({ groups, stops, nowId, past, openCompany }: { groups: Group[]; stops: Stop[]; nowId?: string; past: (s: ScheduleItem) => boolean; openCompany: (id: string) => void }) {
   const { seed } = useApp();
+  const nav = useNav();
   return (
     <ol className="m-0 flex list-none flex-col gap-3 px-3 pt-4">
       {groups.map((g, gi) => {
         const prev = groups[gi - 1];
         const walk = prev ? walking(prev.stop.key, g.stop.key) : false;
+        const leg = prev ? legOf(seed, prev.stop.key, g.stop.key) : undefined;
         const first = g.items[0];
         const last = g.items[g.items.length - 1];
         return (
@@ -171,14 +205,15 @@ function Timeline({ groups, stops, nowId, past, openCompany }: { groups: Group[]
               <div className="flex items-center justify-between gap-2 px-2 pb-2 text-[0.9rem] text-muted">
                 <span className="flex items-center gap-2">
                   <span className="inline-block h-5 w-px bg-line" />
-                  {walk ? "걸어서 이동" : "셔틀로 이동"}
+                  <b className={walk ? "text-[#1f6fa8]" : "text-[#c94d00]"}>{legText(leg, walk)}</b>
+                  {leg && leg.mode === "shuttle" && <span>· 도로 사정에 따라 20분 넘게 걸리기도 해요</span>}
                 </span>
                 <a href={googleGoUrl(g.stop, walk)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[2.75rem] items-center gap-1 rounded-xl px-3 font-bold text-navy no-underline">
                   <Icon name="pin" size={18} /> 길찾기
                 </a>
               </div>
             )}
-            <section className="overflow-hidden rounded-[22px] bg-white ring-1 ring-ink/[0.06]">
+            <section className="overflow-hidden rounded-[22px] bg-white card-edge">
               <header className="flex items-center gap-3 border-b border-line px-4 py-3">
                 <span className="flex h-14 w-[4.5rem] shrink-0 items-center justify-center">
                   {VENUE_ART[g.stop.key] ? <img src={art(VENUE_ART[g.stop.key]!)} alt="" className="h-full w-full object-contain drop-shadow-[0_4px_6px_rgba(10,30,60,0.16)]" /> : <span className="num text-[1.3rem] font-semibold text-navy/60">H</span>}
@@ -189,6 +224,9 @@ function Timeline({ groups, stops, nowId, past, openCompany }: { groups: Group[]
                     {first.start}–{hhmm(endOf(last))}
                   </p>
                 </div>
+                <button onClick={() => nav.open({ kind: "amenities", at: g.stop.key })} className="inline-flex min-h-[2.75rem] shrink-0 items-center gap-1 rounded-xl px-2 text-[0.9rem] font-bold text-navy" aria-label={`${g.stop.name} 주변 식당·편의점`}>
+                  <Icon name="food" size={18} /> 주변
+                </button>
                 {g.n > 0 && g.n < stops.length - 1 && <span className="num flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-night text-[0.95rem] font-semibold text-white">{g.n}</span>}
               </header>
               <ul className="m-0 list-none px-4 py-1">
@@ -198,9 +236,12 @@ function Timeline({ groups, stops, nowId, past, openCompany }: { groups: Group[]
                   const now = s.id === nowId;
                   const body = (
                     <>
-                      <span className="num w-[3.4rem] shrink-0 pt-0.5 font-semibold">{s.start}</span>
+                      <span className="flex w-[3.4rem] shrink-0 flex-col pt-0.5">
+                        <span className="num font-semibold">{s.start}</span>
+                        <span className="num text-[0.8rem] text-muted">{hhmm(endOf(s))}</span>
+                      </span>
                       <span className="relative flex w-3 shrink-0 justify-center pt-2">
-                        <i className={`block h-2.5 w-2.5 rounded-full ${now ? "bg-ember ring-4 ring-ember/25" : s.kind === "방문" || s.kind === "필수" ? "bg-navy" : "bg-line"}`} />
+                        <i className={`block h-2.5 w-2.5 rounded-full ${now ? "ring-4 ring-ember/25" : ""}`} style={{ background: now ? "#ff7a2f" : KIND_COLOR[kindOf(s)] }} />
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className={`block font-bold ${now ? "text-ember" : ""}`}>{s.title}</span>
@@ -220,7 +261,7 @@ function Timeline({ groups, stops, nowId, past, openCompany }: { groups: Group[]
                     </>
                   );
                   return (
-                    <li key={s.id} className={`border-t border-line first:border-0 ${past(s) ? "opacity-50" : ""}`}>
+                    <li key={s.id} id={`it-${s.id}`} className={`scroll-mt-24 border-t border-line first:border-0 ${past(s) ? "opacity-50" : ""}`}>
                       {c ? (
                         <button onClick={() => openCompany(c.id)} className="flex w-full gap-2 py-3 text-left">
                           {body}
@@ -237,5 +278,157 @@ function Timeline({ groups, stops, nowId, past, openCompany }: { groups: Group[]
         );
       })}
     </ol>
+  );
+}
+
+// What kind of time a schedule item is, and its colour on the day bar.
+type Kind = "visit" | "must" | "tour" | "meal" | "move" | "other";
+const KIND_COLOR: Record<Kind, string> = { must: "#ff7a2f", visit: "#0e2f5a", tour: "#2f7fe0", meal: "#d9a441", move: "#b9c6d6", other: "#8fa3bb" };
+const KIND_LABEL: Record<Kind, string> = { must: "필수", visit: "기업 방문", tour: "테크투어", meal: "식사", move: "이동", other: "정리" };
+function kindOf(s: ScheduleItem): Kind {
+  if (s.kind === "필수") return "must";
+  if (s.kind === "방문") return "visit";
+  if (s.kind === "투어") return "tour";
+  if (s.kind === "식사") return "meal";
+  if (s.kind === "이동") return "move";
+  return "other";
+}
+
+const STOP_SHORT: Partial<Record<StopKey, string>> = {
+  hotel: "숙소",
+  lvcc: "LVCC",
+  lvcc_west: "웨스트홀",
+  lvcc_north: "노스홀",
+  lvcc_central: "센트럴홀",
+  lvcc_south: "사우스홀",
+  venetian: "베네시안",
+  fb: "퐁텐블로",
+};
+const RUN_LABEL: Record<Kind, (n: number) => string> = {
+  visit: (n) => `방문 ${n}`,
+  must: () => "필수",
+  tour: () => "테크투어",
+  meal: () => "식사",
+  move: () => "이동",
+  other: () => "정리",
+};
+const lenOf = (s: ScheduleItem) => Math.max(0, endOf(s) - toMinutes(s.start));
+function spanKo(min: number) {
+  const h = Math.floor(min / 60);
+  const m = Math.round(min % 60);
+  return h && m ? `${h}시간 ${m}분` : h ? `${h}시간` : `${m}분`;
+}
+
+/**
+ * The day at a glance, read top to bottom: where we are (buildings), what we do there (kinds of time),
+ * and the clock. Back-to-back items of the same kind are merged into one block, so the bar stays readable.
+ */
+function DayBar({ items, groups, date, now, onPick }: { items: ScheduleItem[]; groups: Group[]; date: string; now?: number; onPick: (id: string) => void }) {
+  if (!items.length) return null;
+  const first = toMinutes(items[0].start);
+  const last = Math.max(...items.map(endOf));
+  const from = Math.floor(first / 60) * 60;
+  const to = Math.ceil(last / 60) * 60;
+  const span = Math.max(60, to - from);
+  const pct = (m: number) => `${((Math.min(to, Math.max(from, m)) - from) / span) * 100}%`;
+  const wide = (a: number, b: number) => ((b - a) / span) * 100;
+  const step = span > 9 * 60 ? 120 : 60;
+  const hours: number[] = [];
+  for (let h = Math.ceil(from / step) * step; h <= to; h += step) hours.push(h);
+
+  // Runs of the same kind.
+  const runs: { kind: Kind; a: number; b: number; n: number; id: string }[] = [];
+  for (const s of items) {
+    const k = kindOf(s);
+    const a = toMinutes(s.start);
+    const b = Math.max(a + 5, endOf(s));
+    const r = runs[runs.length - 1];
+    if (r && r.kind === k && a - r.b <= 15) {
+      r.b = Math.max(r.b, b);
+      r.n += 1;
+    } else runs.push({ kind: k, a, b, n: 1, id: s.id });
+  }
+  // Buildings.
+  const places = groups.map((g) => ({ key: g.stop.key, a: toMinutes(g.items[0].start), b: Math.max(...g.items.map(endOf)) }));
+  const totals = (Object.keys(KIND_LABEL) as Kind[])
+    .map((k) => ({ k, min: items.filter((s) => kindOf(s) === k).reduce((a, s) => a + lenOf(s), 0) }))
+    .filter((x) => x.min > 0);
+  const visits = items.filter((s) => s.kind === "방문").length;
+  const nowIn = now !== undefined && now >= from && now <= to;
+
+  return (
+    <section aria-label="하루 한눈에" className="card mx-3 mt-4 px-4 pb-4 pt-4">
+      <header className="flex items-baseline justify-between gap-3">
+        <div>
+          <h2 className="m-0 text-[1.1rem] font-bold tracking-[-0.01em]">하루 한눈에</h2>
+          <p className="m-0 text-[0.9rem] text-muted">
+            <span className="num">{date}</span> · <span className="num">{hhmm(first)}–{hhmm(last)}</span>
+            {visits > 0 && <> · 기업 방문 <span className="num">{visits}</span>개사</>}
+          </p>
+        </div>
+        {nowIn && (
+          <span className="num shrink-0 rounded-full bg-ember px-2.5 py-1 text-[0.85rem] font-bold text-white">지금 {hhmm(now!)}</span>
+        )}
+      </header>
+
+      <div className="mt-4 grid grid-cols-[2.6rem_1fr] items-center gap-x-2 gap-y-1.5">
+        <span className="text-[0.8rem] font-semibold text-muted">어디서</span>
+        <div className="relative h-8">
+          {places.map((p, i) => (
+            <div
+              key={`${p.key}${i}`}
+              className={`absolute inset-y-0 flex items-center overflow-hidden rounded-[8px] px-1.5 ${i % 2 ? "bg-[#dbe5f2]" : "bg-[#eaf0f7]"}`}
+              style={{ left: pct(p.a), width: `calc(${wide(p.a, p.b)}% - 2px)` }}
+              title={STOP_SHORT[p.key] ?? p.key}
+            >
+              {wide(p.a, p.b) > 9 && <span className="truncate text-[0.78rem] font-bold text-navy">{STOP_SHORT[p.key] ?? p.key}</span>}
+            </div>
+          ))}
+        </div>
+
+        <span className="text-[0.8rem] font-semibold text-muted">무엇을</span>
+        <div className="relative h-11">
+          {runs.map((r) => (
+            <button
+              key={r.id}
+              onClick={() => onPick(r.id)}
+              aria-label={`${hhmm(r.a)}부터 ${KIND_LABEL[r.kind]}`}
+              className="press-flat absolute inset-y-0 flex items-center justify-center overflow-hidden rounded-[8px] shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]"
+              style={{ left: pct(r.a), width: `calc(${wide(r.a, r.b)}% - 2px)`, background: KIND_COLOR[r.kind] }}
+            >
+              {wide(r.a, r.b) > 11 && <span className={`truncate px-1 text-[0.8rem] font-bold ${r.kind === "move" || r.kind === "other" ? "text-ink" : "text-white"}`}>{RUN_LABEL[r.kind](r.n)}</span>}
+            </button>
+          ))}
+        </div>
+
+        <span />
+        <div className="relative h-4">
+          {hours.map((h) => (
+            <span key={h} className={`num absolute whitespace-nowrap text-[0.75rem] text-muted ${h === from ? "" : h === to ? "-translate-x-full" : "-translate-x-1/2"}`} style={{ left: pct(h) }}>
+              {h / 60}시
+            </span>
+          ))}
+        </div>
+
+        {nowIn && (
+          <>
+            <span />
+            <div className="pointer-events-none relative -mt-[5.6rem] h-[5.1rem]" aria-hidden>
+              <span className="absolute inset-y-0 w-[3px] -translate-x-1/2 rounded-full bg-ember shadow-[0_0_0_3px_rgba(255,122,47,0.22)]" style={{ left: pct(now!) }} />
+            </div>
+          </>
+        )}
+      </div>
+
+      <ul className="m-0 mt-4 grid list-none grid-cols-2 gap-x-3 gap-y-1.5 border-t border-line p-0 pt-3 text-[0.84rem]">
+        {totals.map(({ k, min }) => (
+          <li key={k} className="flex items-center gap-2">
+            <i className="inline-block h-3 w-3 shrink-0 rounded-[4px]" style={{ background: KIND_COLOR[k] }} />
+            <span className="min-w-0 flex-1 truncate">{k === "visit" ? "기업 방문" : KIND_LABEL[k]}</span>
+            <span className="num text-muted">{spanKo(min)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

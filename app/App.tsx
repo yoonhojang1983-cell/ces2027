@@ -1,3 +1,4 @@
+import { Amenities } from "./screens/Amenities";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useRegisterSW } from "virtual:pwa-register/react";
 import { Icon } from "./components/Icon";
@@ -168,22 +169,50 @@ function Shell() {
   const shareStatus = useLocationShare();
   const up = useContext(UpdateCtx)!;
 
-  // The phone's back button closes an open sheet instead of leaving the app.
+  // The phone's back button: closes an open sheet, then returns to Home, and leaves the app only when
+  // pressed twice within two seconds on Home. A "guard" history entry sits on top of the page for this.
   const pushed = useRef(false);
+  const skip = useRef(false);
+  const lastBack = useRef(0);
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
   useEffect(() => {
     if (overlay && !pushed.current) {
       history.pushState({ overlay: true }, "");
       pushed.current = true;
     } else if (!overlay && pushed.current) {
       pushed.current = false;
-      if (history.state?.overlay) history.back();
+      if (history.state?.overlay) {
+        skip.current = true; // this back() only removes the sheet's entry
+        history.back();
+      }
     }
   }, [overlay]);
   useEffect(() => {
+    if (!history.state?.guard && !history.state?.overlay) history.pushState({ guard: true }, "");
     const pop = () => {
-      if (!pushed.current) return;
-      pushed.current = false;
-      setOverlay(null);
+      if (skip.current) {
+        skip.current = false;
+        return;
+      }
+      if (pushed.current) {
+        pushed.current = false;
+        setOverlay(null);
+        return;
+      }
+      if (tabRef.current !== "home") {
+        setTab("home");
+        history.pushState({ guard: true }, "");
+        return;
+      }
+      const now = Date.now();
+      if (now - lastBack.current < 2000) {
+        history.back();
+        return;
+      }
+      lastBack.current = now;
+      toast("뒤로 가기를 한 번 더 누르면 앱이 닫혀요.");
+      history.pushState({ guard: true }, "");
     };
     window.addEventListener("popstate", pop);
     return () => window.removeEventListener("popstate", pop);
@@ -200,7 +229,7 @@ function Shell() {
   useEffect(() => {
     if (shared) {
       setTab("record");
-      history.replaceState(null, "", `${import.meta.env.BASE_URL}?app=1`);
+      history.replaceState(history.state, "", `${import.meta.env.BASE_URL}?app=1`);
     }
   }, [shared]);
 
@@ -318,6 +347,7 @@ function Shell() {
       {overlay?.kind === "settings" && <Settings onClose={close} update={up} />}
       {overlay?.kind === "company" && <CompanySheet id={overlay.id} onClose={close} />}
       {overlay?.kind === "mates" && <MatesSheet onClose={close} />}
+      {overlay?.kind === "amenities" && <Amenities onClose={close} at={overlay.at} />}
     </NavCtx.Provider>
   );
 }

@@ -1,7 +1,9 @@
 // The night-blue city map: the day's route as one lit ribbon, numbered stops, teammates.
 // Drawn from the app's own OSM extract (no tiles, works offline).
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPE, type ReactNode } from "react";
-import { fitBox, legPath, type MapStop, type XY } from "../lib/geo";
+import { fitBox, legOf, legPath, legText, midOf, type MapStop, type XY } from "../lib/geo";
+import { walking, type StopKey } from "../lib/route";
+import { useApp } from "../lib/store";
 import type { MapBase } from "../lib/types";
 
 export interface Mate {
@@ -53,8 +55,21 @@ export function CityMap({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const points = [...stops.map((s) => s.xy), ...mates.map((m) => m.xy)];
+  // Real street paths between the buildings (walk or shuttle); a gentle curve when none is known.
+  const { seed } = useApp();
+  const legs = useMemo(
+    () =>
+      stops.slice(1).map((s, i) => {
+        const a = stops[i];
+        const road = legOf(seed, a.key, s.key);
+        const walk = walking(a.key as StopKey, s.key as StopKey);
+        return { d: road?.d ?? legPath(a.xy, s.xy), mid: road ? midOf(road.pts) : ([(a.xy[0] + s.xy[0]) / 2, (a.xy[1] + s.xy[1]) / 2] as XY), walk: road ? road.mode === "walk" : walk, text: legText(road, walk), pts: road?.pts ?? [] };
+      }),
+    [seed, stops],
+  );
+  const points = [...stops.map((s) => s.xy), ...legs.flatMap((l) => l.pts), ...mates.map((m) => m.xy)];
   const pointsKey = points.map((p) => p.map(Math.round).join(",")).join(";");
+  const stopsKey = stops.map((s) => s.key).join(">");
   const it = { top: 0, right: 0, bottom: 0, left: 0, ...inset };
   const insetKey = `${it.top},${it.right},${it.bottom},${it.left}`;
   const frame = useMemo(() => {
@@ -72,6 +87,12 @@ export function CityMap({
   useEffect(() => {
     if (!touched.current) setView(frame);
   }, [frame]);
+  // A different day (another set of stops) starts from its own whole view again.
+  useEffect(() => {
+    touched.current = false;
+    setView(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stopsKey]);
   const svgRef = useRef<SVGSVGElement>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{ v: View; x: number; y: number; dist: number } | null>(null);
@@ -162,15 +183,23 @@ export function CityMap({
           <path key={k} d={h.hull} fill="#7fd3f6" fillOpacity={0.08} stroke="#7fd3f6" strokeOpacity={0.35} strokeWidth={3} />
         ))}
 
-        {/* The ribbon: legs already walked stay faint, the rest glow. */}
-        {stops.slice(1).map((s, i) => {
-          const a = stops[i];
-          const d = legPath(a.xy, s.xy);
+        {/* The ribbon along the streets: a shuttle ride is a solid line, a walk a row of dots.
+            Legs already done stay faint, the rest glow. */}
+        {legs.map((l, i) => {
           const past = i + 1 <= doneIdx;
+          const dots = l.walk ? `0 ${u * 1.25}` : undefined;
           return (
             <g key={`leg${i}`}>
-              {!past && <path d={d} fill="none" stroke="url(#ribbon)" strokeWidth={u * 1.6} strokeLinecap="round" opacity={0.55} filter="url(#glow)" />}
-              <path d={d} fill="none" stroke={past ? "#3c5f8f" : "url(#ribbon)"} strokeWidth={u * (past ? 0.45 : 0.7)} strokeLinecap="round" strokeDasharray={past ? `${u} ${u * 0.8}` : undefined} />
+              {!past && <path d={l.d} fill="none" stroke="url(#ribbon)" strokeWidth={u * 1.6} strokeLinecap="round" strokeLinejoin="round" opacity={0.5} filter="url(#glow)" />}
+              <path
+                d={l.d}
+                fill="none"
+                stroke={past ? "#3c5f8f" : "url(#ribbon)"}
+                strokeWidth={u * (l.walk ? 0.95 : past ? 0.45 : 0.7)}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeDasharray={dots ?? (past ? `${u} ${u * 0.8}` : undefined)}
+              />
             </g>
           );
         })}
@@ -190,6 +219,21 @@ export function CityMap({
               <circle cx={s.xy[0]} cy={s.xy[1]} r={r} fill={isNext ? "#ff7a2f" : past ? "#294a78" : "#f4f8fc"} stroke="#0a1e3c" strokeWidth={u * 0.45} />
               <text x={s.xy[0]} y={s.xy[1] + r * 0.36} fontSize={r * 1.05} textAnchor="middle" fontWeight={700} fill={isNext ? "#fff" : past ? "#9db4d3" : "#0a1e3c"} fontFamily="Sora, Pretendard Variable, sans-serif">
                 {hotel ? "H" : s.n}
+              </text>
+            </g>
+          );
+        })}
+
+        {/* How each leg is made: "셔틀 4.0km", "도보 7분". */}
+        {legs.map((l, i) => {
+          if (i + 1 <= doneIdx && !interactive) return null;
+          const fs = u * 2.1;
+          const w = l.text.length * fs * 0.62 + u * 2.4;
+          return (
+            <g key={`lt${i}`} transform={`translate(${l.mid[0]} ${l.mid[1]})`} opacity={i + 1 <= doneIdx ? 0.55 : 1}>
+              <rect x={-w / 2} y={-fs * 0.95} width={w} height={fs * 1.7} rx={fs * 0.85} fill="#0a1e3c" stroke={l.walk ? "#7fd3f6" : "#ffb37f"} strokeWidth={u * 0.22} />
+              <text y={fs * 0.32} fontSize={fs} textAnchor="middle" fill="#fff" fontWeight={700} fontFamily="Pretendard Variable, sans-serif">
+                {l.text}
               </text>
             </g>
           );

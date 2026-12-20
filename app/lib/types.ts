@@ -84,6 +84,7 @@ export interface Seed {
   routes: Record<string, RouteLeg[]>;
   booths: Record<string, Booth>;
   places: Place[];
+  legs?: Record<string, Leg>; // street paths between buildings, "a>b" (build-legs.mjs)
   mymaps?: string; // id of the delegation's Google My Maps map (shared with members only)
 }
 
@@ -128,4 +129,14 @@ export interface MapBase {
   halls: Record<string, { name: string; range: string; hull: string; booths: string; bbox: [number, number, number, number] }>;
   amen: Record<string, { wc: [number, number][]; exit: [number, number][] }>;
   osm: { roads: [string, number, string][]; bld: [string, string][] };
+  /** Every exhibitor booth per hall layer: [booth, exhibitor, x, y, half size]. */
+  dir?: Record<string, [string, string, number, number, number, string][]>; // booth, exhibitor, x, y, half size, outline path
+}
+
+/** A move between two buildings along real streets: walked, or ridden on a CES shuttle. */
+export interface Leg {
+  mode: "walk" | "shuttle";
+  d: string; // SVG path in map metres, "M x,y L x,y ..."
+  m: number; // metres
+  s: number; // seconds (walking pace, or driving without traffic)
 }

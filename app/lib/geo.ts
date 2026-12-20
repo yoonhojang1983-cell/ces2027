@@ -1,7 +1,7 @@
 // Where the day's stops sit on the app's own city map (metres, x east, y south; see plan.toXY).
 import { buildingCenter, toXY } from "./plan";
 import type { Stop, StopKey } from "./route";
-import type { MapBase, MemberLocation, Seed } from "./types";
+import type { Leg, MapBase, MemberLocation, Seed } from "./types";
 
 export type XY = [number, number];
 
@@ -64,4 +64,42 @@ export function legPath(a: XY, b: XY, bend = 0.12): string {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
   return `M${a[0]} ${a[1]} Q${mx - dy * bend} ${my + dx * bend} ${b[0]} ${b[1]}`;
+}
+
+export interface RoadLeg extends Leg {
+  pts: XY[];
+}
+
+/** The street path from one building to the next (either direction), or undefined if none is known. */
+export function legOf(seed: Seed | null | undefined, a: string, b: string): RoadLeg | undefined {
+  const L = seed?.legs;
+  if (!L || a === b) return undefined;
+  const fw = L[`${a}>${b}`];
+  const bw = fw ? undefined : L[`${b}>${a}`];
+  const leg = fw ?? bw;
+  if (!leg) return undefined;
+  let pts = (leg.d.match(/-?\d+(\.\d+)?,-?\d+(\.\d+)?/g) ?? []).map((p) => p.split(",").map(Number) as XY);
+  if (bw) pts = pts.reverse();
+  return { ...leg, pts, d: "M" + pts.map((p) => p.join(",")).join("L") };
+}
+
+/** "도보 7분" or "셔틀 4.0km": what a leg costs, for labels. */
+export function legText(leg: Leg | undefined, walk: boolean) {
+  if (!leg) return walk ? "도보" : "셔틀";
+  return leg.mode === "walk" ? `도보 ${Math.max(1, Math.round(leg.s / 60))}분` : `셔틀 ${(leg.m / 1000).toFixed(1)}km`;
+}
+
+/** The point halfway along a path, for a label. */
+export function midOf(pts: XY[]): XY {
+  if (pts.length < 2) return pts[0] ?? [0, 0];
+  const seg = pts.slice(1).map((p, i) => Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]));
+  let half = seg.reduce((a, b) => a + b, 0) / 2;
+  for (let i = 0; i < seg.length; i++) {
+    if (half <= seg[i]) {
+      const t = seg[i] ? half / seg[i] : 0;
+      return [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t];
+    }
+    half -= seg[i];
+  }
+  return pts[pts.length - 1];
 }

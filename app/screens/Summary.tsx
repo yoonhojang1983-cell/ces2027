@@ -138,7 +138,7 @@ function CaptureSheet({ c, onClose }: { c: Capture; onClose: () => void }) {
       )}
       {c.fileName && !image && <Section title="파일">{c.fileName}</Section>}
       <Section title="어느 기업 기록인가요?">
-        <select value={companyId} onChange={(e) => setCompanyId(e.target.value)} className="min-h-[3.1rem] w-full rounded-2xl border border-line bg-white px-3 text-base">
+        <select value={companyId} onChange={(e) => setCompanyId(e.target.value)} className="min-h-[3.1rem] w-full rounded-2xl bg-white card-edge px-3 text-base">
           <option value="">나중에 정할게요</option>
           {companies.map((x) => (
             <option key={x.id} value={x.id}>
