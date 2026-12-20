@@ -33,4 +33,8 @@ button, a { -webkit-tap-highlight-color: transparent; }
 .num { font-family: var(--font-num); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 .scroll-x { scrollbar-width: none; }
 .scroll-x::-webkit-scrollbar { display: none; }
+/* Every control answers a press: a slight push-in (the vibration comes from lib/haptic). */
+button, a[href], [role="tab"], [role="radio"] { transition: transform 120ms ease, background-color 160ms ease, color 160ms ease, box-shadow 160ms ease; }
+button:not(:disabled):active, a[href]:active, [role="tab"]:active, [role="radio"]:active { transform: scale(0.96); }
+.press-flat:active { transform: none !important; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

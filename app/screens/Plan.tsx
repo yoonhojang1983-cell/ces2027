@@ -103,7 +103,7 @@ export function Plan() {
       </div>
 
       {view === "route" && base && (
-        <CityMap base={base} stops={mapStops} next={nextIdx} done={nextIdx} interactive className="h-[46dvh] min-h-[300px]" label={`${d} ${me.team}조 동선 지도`} />
+        <CityMap base={base} stops={mapStops} next={nextIdx} done={nextIdx} interactive className="h-[46dvh] min-h-[300px]" inset={{ top: 16, right: 68, bottom: 28, left: 16 }} label={`${d} ${me.team}조 동선 지도`} />
       )}
 
       {view === "google" && <GoogleDay mid={seed.mymaps} stops={day.stops} />}
@@ -120,17 +120,21 @@ export function Plan() {
 }
 
 function GoogleDay({ mid, stops }: { mid?: string; stops: Stop[] }) {
+  // The frame reports "loaded" before Google draws its tiles; keep the cover a moment longer.
   const [loaded, setLoaded] = useState(false);
   return (
     <div className="flex flex-col bg-night">
       {mid ? (
         <div className="relative h-[52dvh] min-h-[320px] bg-[#e8eaed]">
-          {!loaded && <p className="absolute inset-0 m-0 flex items-center justify-center text-muted">Google 지도를 여는 중이에요…</p>}
+          <div className={`pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-night text-white/80 transition-opacity duration-500 ${loaded ? "opacity-0" : "opacity-100"}`} aria-hidden={loaded}>
+            <span className="h-9 w-9 animate-spin rounded-full border-[3px] border-white/20 border-t-sky" />
+            Google 지도를 여는 중이에요
+          </div>
           <iframe
             title="참관단 일정 지도(Google 내 지도)"
-            src={`https://www.google.com/maps/d/embed?mid=${encodeURIComponent(mid)}&ehbc=2E312F`}
+            src={`https://www.google.com/maps/d/embed?mid=${encodeURIComponent(mid)}&ehbc=2E312F&ll=36.1205,-115.1640&z=13`}
             className="absolute inset-0 h-full w-full border-0"
-            onLoad={() => setLoaded(true)}
+            onLoad={() => setTimeout(() => setLoaded(true), 1800)}
             referrerPolicy="no-referrer-when-downgrade"
           />
         </div>
@@ -176,8 +180,8 @@ function Timeline({ groups, stops, nowId, past, openCompany }: { groups: Group[]
             )}
             <section className="overflow-hidden rounded-[22px] bg-white ring-1 ring-ink/[0.06]">
               <header className="flex items-center gap-3 border-b border-line px-4 py-3">
-                <span className="flex h-14 w-16 shrink-0 items-center justify-center rounded-xl bg-paper">
-                  {VENUE_ART[g.stop.key] ? <img src={art(VENUE_ART[g.stop.key]!)} alt="" className="h-full w-full object-contain p-0.5" /> : <span className="num text-[1.3rem] font-semibold text-navy/60">H</span>}
+                <span className="flex h-14 w-[4.5rem] shrink-0 items-center justify-center">
+                  {VENUE_ART[g.stop.key] ? <img src={art(VENUE_ART[g.stop.key]!)} alt="" className="h-full w-full object-contain drop-shadow-[0_4px_6px_rgba(10,30,60,0.16)]" /> : <span className="num text-[1.3rem] font-semibold text-navy/60">H</span>}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="m-0 font-bold">{g.stop.name}</p>

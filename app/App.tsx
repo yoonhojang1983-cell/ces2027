@@ -3,6 +3,7 @@ import { useRegisterSW } from "virtual:pwa-register/react";
 import { Icon } from "./components/Icon";
 import { toast, ToastHost } from "./components/ui";
 import { openedAsApp } from "./lib/install";
+import { haptic, installTapHaptics, setHaptics } from "./lib/haptic";
 import { useLocationShare } from "./lib/location";
 import { NavCtx, type Nav, type Overlay, type PlanView, type Tab } from "./lib/nav";
 import { AppProvider, useApp } from "./lib/store";
@@ -38,6 +39,8 @@ export default function App() {
 
 function Gate() {
   const { ready, me, relogin, settings } = useApp();
+  useEffect(() => setHaptics(settings.haptics !== false), [settings.haptics]);
+  useEffect(() => installTapHaptics(), []);
   const [browse, setBrowse] = useState(() => openedAsApp() || sessionStorage.getItem("browse") === "1");
   if (!browse) {
     return (
@@ -61,7 +64,7 @@ const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "plan", label: "일정", icon: "route" },
   { id: "record", label: "기록", icon: "plus" },
   { id: "companies", label: "기업", icon: "company" },
-  { id: "summary", label: "정리", icon: "notes" },
+  { id: "summary", label: "기록함", icon: "notes" },
 ];
 
 // Updates apply by themselves: no prompt, no reinstall. A new version found while the app is
@@ -136,6 +139,23 @@ function useUpdates() {
     }
   }, [need, setNeed, updateServiceWorker]);
   return { need, news, check, checking };
+}
+
+/** A header control: icon over a short label, on a glass tile that lights up when pressed. */
+function HeadButton({ icon, label, onClick, badge = 0, aria }: { icon: string; label: string; onClick: () => void; badge?: number; aria?: string }) {
+  return (
+    <button
+      onClick={onClick}
+      aria-label={aria ?? label}
+      className="relative flex h-[52px] w-[52px] flex-col items-center justify-center rounded-[16px] bg-white/[0.07] text-white/90 ring-1 ring-white/[0.12] active:bg-white/[0.16]"
+    >
+      <Icon name={icon} size={21} />
+      <span className="mt-[2px] text-[11px] font-semibold leading-none text-white/75">{label}</span>
+      {badge > 0 && (
+        <span className="num absolute -right-[5px] -top-[5px] flex h-[20px] min-w-[20px] items-center justify-center rounded-full bg-ember px-1 text-[12px] font-bold text-white ring-2 ring-night">{badge}</span>
+      )}
+    </button>
+  );
 }
 
 function Shell() {
@@ -217,22 +237,24 @@ function Shell() {
       <div className="flex min-h-dvh flex-col">
         <header className="safe-top sticky top-0 z-30 bg-night text-white">
           {/* Fixed pixel sizes: the bar must fit a 360px phone at every text size. */}
-          <div className="mx-auto flex max-w-5xl items-center gap-1.5 px-3 py-1.5 text-[16px]">
-            <button onClick={() => setTab("home")} className="mr-auto flex h-[48px] items-baseline gap-1.5 whitespace-nowrap px-1" aria-label="홈으로">
+          <div className="mx-auto flex max-w-5xl items-center gap-[6px] px-3 py-2">
+            <button onClick={() => setTab("home")} className="mr-auto flex h-[48px] flex-col items-start justify-center px-1 leading-none" aria-label="홈으로">
               <span className="num text-[19px] font-bold tracking-tight">CES 2027</span>
+              <span className="mt-[3px] text-[11px] font-medium tracking-wide text-sky/80">Las Vegas · 1.6–1.9</span>
             </button>
-            <button onClick={() => setOverlay({ kind: "interpret" })} className="flex h-[48px] items-center gap-1 whitespace-nowrap rounded-2xl px-[10px] font-bold text-white/90" aria-label="통역">
-              <Icon name="translate" size={22} /> 통역
-            </button>
-            <button onClick={() => setOverlay({ kind: "notices" })} className="relative flex h-[48px] w-[46px] items-center justify-center rounded-2xl text-white/90" aria-label={unread ? `공지, 확인 안 한 공지 ${unread}개` : "공지"}>
-              <Icon name="message" size={23} />
-              {unread > 0 && <span className="num absolute right-0 top-1 flex h-[20px] min-w-[20px] items-center justify-center rounded-full bg-ember px-1 text-[12px] font-bold text-white">{unread}</span>}
-            </button>
-            <button onClick={() => setOverlay({ kind: "settings" })} className="flex h-[48px] w-[44px] items-center justify-center rounded-2xl text-white/70" aria-label="설정">
-              <Icon name="gear" size={23} />
-            </button>
-            <button onClick={() => setOverlay({ kind: "sos" })} className="ml-1 flex h-[40px] items-center whitespace-nowrap rounded-full bg-alert px-[14px] text-[15px] font-bold text-white" aria-label="SOS 긴급 연락">
-              SOS
+            <HeadButton icon="translate" label="통역" onClick={() => setOverlay({ kind: "interpret" })} />
+            <HeadButton icon="message" label="공지" badge={unread} onClick={() => setOverlay({ kind: "notices" })} aria={unread ? `공지, 확인 안 한 공지 ${unread}개` : "공지"} />
+            <HeadButton icon="gear" label="설정" onClick={() => setOverlay({ kind: "settings" })} />
+            <button
+              onClick={() => {
+                haptic("warn");
+                setOverlay({ kind: "sos" });
+              }}
+              className="ml-[2px] flex h-[52px] w-[56px] flex-col items-center justify-center rounded-[16px] bg-gradient-to-b from-[#ef4a4f] to-[#b42318] text-white shadow-[0_8px_20px_-8px_rgba(239,74,79,0.9)] ring-1 ring-white/25"
+              aria-label="SOS 긴급 연락"
+            >
+              <Icon name="sos" size={18} />
+              <span className="num mt-[2px] text-[12px] font-bold tracking-wider">SOS</span>
             </button>
           </div>
           {(sync.captures > 0 || sync.waiting > 0 || !online) && (

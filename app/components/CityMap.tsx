@@ -67,7 +67,11 @@ export function CityMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pointsKey, size.w, size.h, insetKey]);
   const [view, setView] = useState<View>(frame);
-  useEffect(() => setView(frame), [frame]);
+  // Once someone pans or zooms, new positions no longer re-frame the map; "처음" hands control back.
+  const touched = useRef(false);
+  useEffect(() => {
+    if (!touched.current) setView(frame);
+  }, [frame]);
   const svgRef = useRef<SVGSVGElement>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{ v: View; x: number; y: number; dist: number } | null>(null);
@@ -106,15 +110,20 @@ export function CityMap({
           const ps = [...pointers.current.values()];
           if (ps.length > 1 && g.dist > 0) {
             const d = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
+            touched.current = true;
             if (d > 0) setView(scaled(g.v, g.dist / d));
             return;
           }
           const k = g.v.w / el.clientWidth;
+          touched.current = true;
           setView({ ...g.v, x: g.v.x - (e.clientX - g.x) * k, y: g.v.y - (e.clientY - g.y) * k });
         },
         onPointerUp: (e: RPE<SVGSVGElement>) => release(e.pointerId),
         onPointerCancel: (e: RPE<SVGSVGElement>) => release(e.pointerId),
-        onWheel: (e: React.WheelEvent) => setView((v) => scaled(v, e.deltaY > 0 ? 1.2 : 1 / 1.2)),
+        onWheel: (e: React.WheelEvent) => {
+          touched.current = true;
+          setView((v) => scaled(v, e.deltaY > 0 ? 1.2 : 1 / 1.2));
+        },
       }
     : {};
 
@@ -201,13 +210,13 @@ export function CityMap({
       </svg>
       {interactive && (
         <div className="absolute right-3 top-3 flex flex-col overflow-hidden rounded-2xl bg-white/95 shadow-lg">
-          <button onClick={() => setView((v) => scaled(v, 1 / 1.5))} className="h-12 w-12 text-[1.5rem] font-bold text-night" aria-label="확대">
+          <button onClick={() => ((touched.current = true), setView((v) => scaled(v, 1 / 1.5)))} className="h-12 w-12 text-[1.5rem] font-bold text-night" aria-label="확대">
             +
           </button>
-          <button onClick={() => setView((v) => scaled(v, 1.5))} className="h-12 w-12 border-t border-line text-[1.5rem] font-bold text-night" aria-label="축소">
+          <button onClick={() => ((touched.current = true), setView((v) => scaled(v, 1.5)))} className="h-12 w-12 border-t border-line text-[1.5rem] font-bold text-night" aria-label="축소">
             −
           </button>
-          <button onClick={() => setView(frame)} className="h-12 w-12 border-t border-line text-[0.8rem] font-bold text-night" aria-label="처음 크기로">
+          <button onClick={() => ((touched.current = false), setView(frame))} className="h-12 w-12 border-t border-line text-[0.8rem] font-bold text-night" aria-label="처음 크기로">
             처음
           </button>
         </div>

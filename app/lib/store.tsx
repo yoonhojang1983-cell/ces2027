@@ -12,8 +12,9 @@ export interface Settings {
   sharePaused: boolean;
   shareSince: number; // when sharing was last switched on; positions sent before a switch-off are refused
   shareAsked: boolean; // the first-run consent question was answered (yes or no)
+  haptics: boolean; // short vibration on each touch
 }
-const defaultSettings: Settings = { scale: 1, contrast: false, share: false, shareMode: "24h", sharePaused: false, shareSince: 0, shareAsked: false };
+const defaultSettings: Settings = { scale: 1, contrast: false, share: false, shareMode: "24h", sharePaused: false, shareSince: 0, shareAsked: false, haptics: true };
 
 interface Ctx {
   ready: boolean;
@@ -107,7 +108,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     };
     void look();
     document.addEventListener("visibilitychange", look);
-    return () => document.removeEventListener("visibilitychange", look);
+    window.addEventListener("online", look);
+    const t = window.setInterval(look, 15 * 60_000);
+    return () => {
+      document.removeEventListener("visibilitychange", look);
+      window.removeEventListener("online", look);
+      window.clearInterval(t);
+    };
   }, [ready, me, refreshSeed]);
 
   const refreshNews = useCallback(async () => {

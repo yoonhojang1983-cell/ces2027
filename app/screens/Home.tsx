@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CityMap, type Mate } from "../components/CityMap";
 import { Icon } from "../components/Icon";
 import { Button, Pill, Sheet, toast } from "../components/ui";
-import { art, endOf, stopIndexFor, useDay, VENUE_ART, type Mode } from "../lib/day";
+import { art, endOf, stopIndexFor, useDay, VENUE_ART, type Mode, useClock } from "../lib/day";
 import { db } from "../lib/db";
 import { getKv, setKv } from "../lib/db";
 import { memberXY, placeStops } from "../lib/geo";
@@ -19,6 +19,7 @@ import { dateLabel, dow, hhmm, lastShuttle, nowMs, spanText, toMinutes } from ".
 import type { News, ScheduleItem, Seed, MapBase, Member } from "../lib/types";
 import { sendSentence } from "./Summary";
 import { useWakeLock } from "../lib/wake";
+import { haptic } from "../lib/haptic";
 
 type Checks = Record<string, { arrive?: number; leave?: number }>;
 const VISIT = new Set(["방문", "필수", "투어"]);
@@ -26,7 +27,9 @@ const VISIT = new Set(["방문", "필수", "투어"]);
 /** Everyone who shares a position, this phone included, for the maps. Hidden after 30 minutes. */
 export function useMates(): { mates: Mate[]; list: { id: string; name: string; at: number; lat: number; lng: number; me: boolean }[] } {
   const { news, seed, base, me, settings } = useApp();
-  return useMemo(() => matesOf(news, seed, base, me, settings.share), [news, seed, base, me, settings.share]);
+  const tick = useClock().minutes; // re-check ages every minute, also with no network
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => matesOf(news, seed, base, me, settings.share), [news, seed, base, me, settings.share, tick]);
 }
 function matesOf(news: News | null, seed: Seed | null, base: MapBase | null, me: Member | null, shareOn: boolean) {
   if (!news || !seed || !base || !shareOn) return { mates: [], list: [] };
@@ -92,6 +95,7 @@ function useChecks() {
     const before = checks;
     const next = { ...checks, [s.id]: { ...checks[s.id], [kind]: Date.now() } };
     setChecks(next);
+    haptic("success");
     await setKv("myCheckins", next);
     await enqueue("checkin", { schedule: s.id, kind, at: Date.now() }, `${s.title} ${kind === "arrive" ? "도착" : "종료"}`);
     toast(kind === "arrive" ? "도착을 기록했어요." : "방문을 마쳤어요.", async () => {
@@ -128,7 +132,7 @@ function Field({ day }: { day: Day }) {
     <div className="-mx-3 -mt-4 flex flex-col">
       <div className="relative">
         <CityMap base={base!} stops={stops} mates={mates} next={headIdx} done={v.preview ? 0 : headIdx} className="h-[44dvh] min-h-[300px]" inset={{ top: 84, bottom: 92, left: 16, right: 16 }} label={`오늘 동선과 동료 위치 지도. 들르는 곳 ${stops.length}곳`}>
-          <button onClick={() => nav.open({ kind: "mates" })} className="absolute inset-0 z-0" aria-label="지도 크게 보기" />
+          <button onClick={() => nav.open({ kind: "mates" })} className="press-flat absolute inset-0 z-0" aria-label="지도 크게 보기" />
           <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-night/90 to-transparent" />
           <div className="absolute left-4 top-3 text-white">
             <p className="num m-0 text-[1.55rem] font-semibold leading-tight">
@@ -304,9 +308,9 @@ export function DayStrip({ day, active }: { day: Day; active?: number }) {
             <li key={`${st.key}${i}`} className="flex shrink-0 items-center gap-2">
               {prev && <span className="text-[0.8rem] font-semibold text-muted">{walking(prev.key, st.key) ? "도보" : "셔틀"}</span>}
               <div className={`flex w-[8.6rem] flex-col overflow-hidden rounded-[18px] ${on ? "bg-night text-white" : "bg-white ring-1 ring-ink/[0.06]"}`}>
-                <div className={`flex h-[4.6rem] items-center justify-center ${on ? "bg-white/10" : "bg-paper"}`}>
+                <div className="flex h-[5rem] items-end justify-center px-2 pt-2">
                   {VENUE_ART[st.key] ? (
-                    <img src={art(VENUE_ART[st.key]!)} alt="" className="h-full w-full object-contain p-1" />
+                    <img src={art(VENUE_ART[st.key]!)} alt="" className="h-full w-full object-contain drop-shadow-[0_6px_8px_rgba(10,30,60,0.18)]" />
                   ) : (
                     <span className="num text-[1.6rem] font-semibold text-navy/60">H</span>
                   )}
@@ -330,11 +334,13 @@ export function DayStrip({ day, active }: { day: Day; active?: number }) {
 function Review({ day }: { day: Day }) {
   const { seed, me, sync, online, base } = useApp();
   const nav = useNav();
+  const { mates } = useMates();
   const v = day.view!;
   const { checks } = useChecks();
   const stops = useMemo(() => (base && seed ? placeStops(base, seed, v.stops) : []), [base, seed, v.stops]);
-  // From an hour before local midnight; follows the clock, which ticks every 30 seconds.
-  const since = useMemo(() => Math.floor((nowMs() - day.clock.minutes * 60_000 - 60 * 60_000) / 60_000) * 60_000, [day.clock.date]);
+  // From local (Las Vegas) midnight of the day shown.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const since = useMemo(() => Math.floor((nowMs() - day.clock.minutes * 60_000) / 60_000) * 60_000, [day.clock.date]);
   const today = useLiveQuery(() => db.captures.where("createdAt").above(since).filter((c) => !c.deletedAt).toArray(), [since]) ?? [];
   const visits = v.items.filter((s) => VISIT.has(s.kind));
   const done = visits.filter((s) => checks[s.id]?.arrive).length;
@@ -376,7 +382,7 @@ function Review({ day }: { day: Day }) {
         </dl>
 
         <section className="rounded-[22px] bg-white px-5 py-3 ring-1 ring-ink/[0.06]">
-          <h2 className="m-0 py-1 text-[1rem] font-semibold text-muted">오늘 방문한 기업</h2>
+          <h2 className="m-0 py-1 text-[1rem] font-semibold text-muted">오늘 방문 일정</h2>
           {visits.length === 0 ? (
             <p className="m-0 py-2 text-muted">오늘은 기업 방문 일정이 없어요.</p>
           ) : (
@@ -389,7 +395,11 @@ function Review({ day }: { day: Day }) {
                     <span className="num w-14 shrink-0 text-muted">{s.start}</span>
                     <button onClick={() => c && nav.open({ kind: "company", id: c.id })} className="min-w-0 flex-1 text-left">
                       <span className="block truncate font-bold">{s.title}</span>
-                      <span className={`block text-[0.9rem] ${n ? "text-muted" : "font-semibold text-ember"}`}>{n ? `기록 ${n}건` : "기록 없음"}</span>
+                      <span className="block text-[0.9rem]">
+                        <span className={checks[s.id]?.arrive ? "font-semibold text-[#12805c]" : "text-muted"}>{checks[s.id]?.arrive ? "방문 완료" : "방문 표시 없음"}</span>
+                        <span className="text-muted"> · </span>
+                        <span className={n ? "text-muted" : "font-semibold text-[#c94d00]"}>{n ? `기록 ${n}건` : "기록 없음"}</span>
+                      </span>
                     </button>
                     <button onClick={() => nav.record(c?.id, s.id)} className="min-h-[3rem] shrink-0 rounded-2xl px-3 font-bold text-navy ring-1 ring-navy/25">
                       {n ? "더하기" : "남기기"}
@@ -451,8 +461,13 @@ function Review({ day }: { day: Day }) {
 
         {base && stops.length > 1 && (
           <section className="overflow-hidden rounded-[22px] ring-1 ring-ink/[0.06]">
-            <CityMap base={base} stops={stops} done={stops.length} className="h-52" inset={{ top: 12, bottom: 12, left: 12, right: 12 }} label="오늘 다녀온 길" />
-            <p className="m-0 bg-white px-4 py-3 text-[0.95rem] text-muted">오늘 다녀온 길 · {stops.length - 1}번 이동</p>
+            <button onClick={() => nav.open({ kind: "mates" })} className="press-flat block w-full text-left" aria-label="지도 크게 보기">
+              <CityMap base={base} stops={stops} mates={mates} done={stops.length} className="h-52" inset={{ top: 12, bottom: 12, left: 12, right: 12 }} label="오늘 다녀온 길과 동료 위치" />
+              <span className="flex items-center justify-between bg-white px-4 py-3 text-[0.95rem] text-muted">
+                오늘 다녀온 길 · {stops.length - 1}번 이동{mates.length ? ` · 동료 ${mates.length}명` : ""}
+                <span className="font-bold text-navy">크게 보기</span>
+              </span>
+            </button>
           </section>
         )}
       </div>
@@ -472,7 +487,7 @@ export function MatesSheet({ onClose }: { onClose: () => void }) {
   if (!base) return null;
   return (
     <Sheet title="지도 크게 보기" onClose={onClose} wide>
-      <CityMap base={base} stops={stops} mates={mates} next={head} done={v?.preview ? 0 : head} interactive className="h-[58dvh]" label="동료 위치와 오늘 동선 지도. 두 손가락으로 크기를 바꿔요." />
+      <CityMap base={base} stops={stops} mates={mates} next={head} done={v?.preview ? 0 : head} interactive className="h-[58dvh]" inset={{ top: 16, right: 68, bottom: 28, left: 16 }} label="동료 위치와 오늘 동선 지도. 두 손가락으로 크기를 바꿔요." />
       <div className="flex flex-col gap-3 px-4 pb-4">
         <p className="m-0 flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.9rem] text-muted">
           <span className="flex items-center gap-1.5">

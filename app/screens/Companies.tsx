@@ -22,18 +22,19 @@ export function youtubeId(url?: string) {
 }
 const thumbOf = (c: Company) => {
   const y = youtubeId(c.links?.video);
-  return y ? `https://i.ytimg.com/vi/${y}/hqdefault.jpg` : c.links?.image;
+  return y ? `https://i.ytimg.com/vi/${y}/mqdefault.jpg` : c.links?.image;
 };
 const hasMedia = (l?: CompanyLinks) => !!l && !!(l.video || l.brochure || l.website || l.ces);
 
 /** A tile for the list: the video still when there is one, otherwise the name's first letter. */
 function Tile({ c, big }: { c: Company; big?: boolean }) {
-  const t = thumbOf(c);
+  const [broken, setBroken] = useState(false); // offline or a removed video: fall back to the letter tile
+  const t = broken ? undefined : thumbOf(c);
   const size = big ? "aspect-video w-full rounded-[20px]" : "h-[4.4rem] w-[5.6rem] rounded-2xl";
   if (t)
     return (
       <span className={`relative block shrink-0 overflow-hidden bg-night ${size}`}>
-        <img src={t} alt="" loading="lazy" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+        <img src={t} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} className="h-full w-full object-cover" />
         {c.links?.video && (
           <span className="absolute inset-0 flex items-center justify-center">
             <span className={`flex items-center justify-center rounded-full bg-night/70 text-white ${big ? "h-16 w-16" : "h-8 w-8"}`}>

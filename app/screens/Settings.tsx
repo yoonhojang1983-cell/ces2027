@@ -36,6 +36,10 @@ export function Settings({ onClose, update }: { onClose: () => void; update: Upd
           <input type="checkbox" checked={settings.contrast} onChange={(e) => setSettings({ contrast: e.target.checked })} className="h-6 w-6" />
           글씨를 더 진하게(햇빛 아래)
         </label>
+        <label className="mt-1 flex min-h-[3rem] items-center gap-3 font-bold">
+          <input type="checkbox" checked={settings.haptics} onChange={(e) => setSettings({ haptics: e.target.checked })} className="h-6 w-6" />
+          누를 때 짧게 진동
+        </label>
       </Section>
       <Section title="화면">
         <Button tone="secondary" onClick={toggleFullscreen}>

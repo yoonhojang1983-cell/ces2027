@@ -19,9 +19,9 @@ export type Mode = "field" | "review";
 /** Field mode from an hour before the first item to the end of the last one; review before and after. */
 export function autoMode(items: { start: string; minutes: number }[], minutes: number, preview: boolean): Mode {
   if (preview || !items.length) return "field";
-  const from = toMinutes(items[0].start) - 60;
+  // The morning belongs to the field too (getting ready); review opens once the last item ends.
   const to = Math.max(...items.map((s) => toMinutes(s.start) + (s.minutes || 0)));
-  return minutes >= from && minutes < to ? "field" : "review";
+  return minutes < to ? "field" : "review";
 }
 
 const MODE_KEY = "modeChoice";
@@ -30,7 +30,7 @@ const MODE_KEY = "modeChoice";
 export function useDay() {
   const { seed, me } = useApp();
   const clock = useClock();
-  const [choice, setChoice] = useState<{ date: string; mode: Mode } | null>(() => {
+  const [choice, setChoice] = useState<{ date: string; real?: string; mode: Mode } | null>(() => {
     try {
       return JSON.parse(localStorage.getItem(MODE_KEY) ?? "null");
     } catch {
@@ -44,10 +44,12 @@ export function useDay() {
     return { ...f, items, stops: dayStops(seed, items), ...nowAndNext(items, clock.minutes, f.preview) };
   }, [seed, me, clock]);
   const auto = view ? autoMode(view.items, clock.minutes, view.preview) : "field";
-  const mode: Mode = choice && view && choice.date === view.date ? choice.mode : auto;
+  // A choice made while previewing before the trip must not carry over to the real day.
+  const real = `${clock.year}-${clock.date}`;
+  const mode: Mode = choice && view && choice.date === view.date && choice.real === real ? choice.mode : auto;
   const setMode = (m: Mode) => {
     if (!view) return;
-    const c = { date: view.date, mode: m };
+    const c = { date: view.date, real, mode: m };
     localStorage.setItem(MODE_KEY, JSON.stringify(c));
     setChoice(c);
   };
@@ -63,14 +65,16 @@ export function stopIndexFor(stops: { key: StopKey }[], place: string | undefine
   return hit >= 0 ? hit : fallback;
 }
 
+// Sketches of the real buildings on a transparent background, so they sit on any card colour.
 export const VENUE_ART: Partial<Record<StopKey, string>> = {
-  venetian: "art/venue-venetian.webp",
-  lvcc: "art/venue-lvcc.webp",
-  lvcc_west: "art/venue-lvcc.webp",
-  lvcc_north: "art/venue-lvcc.webp",
-  lvcc_central: "art/venue-lvcc.webp",
-  lvcc_south: "art/venue-lvcc.webp",
-  fb: "art/venue-fontainebleau.webp",
+  hotel: "art/b-hotel-nyny.webp",
+  venetian: "art/b-venetian.webp",
+  lvcc: "art/b-lvcc-central.webp",
+  lvcc_west: "art/b-lvcc-west.webp",
+  lvcc_north: "art/b-lvcc-central.webp",
+  lvcc_central: "art/b-lvcc-central.webp",
+  lvcc_south: "art/b-lvcc-central.webp",
+  fb: "art/b-fontainebleau.webp",
 };
 export const art = (path: string) => `${import.meta.env.BASE_URL}${path}`;
 export { endOf };
