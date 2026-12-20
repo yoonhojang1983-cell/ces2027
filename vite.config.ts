@@ -22,6 +22,8 @@ export default defineConfig(({ command }) => ({
         globPatterns: ["**/*.{js,css,html,png,json,woff2}"],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: "/ces2027/index.html",
+        // The privacy policy is a separate static page (linked from the Google sign-in screen).
+        navigateFallbackDenylist: [/privacy\.html$/],
       },
       manifest: {
         id: "/ces2027/",

@@ -117,7 +117,7 @@ export function Login({ again = false }: { again?: boolean }) {
                 </Button>
               </>
             )}
-            <p className="m-0 text-center text-[0.95rem] text-muted">Google 계정은 이메일 확인에만 쓰고, 드라이브·연락처 권한은 묻지 않아요.</p>
+            <p className="m-0 text-center text-[0.95rem] text-muted">Google 계정은 이메일 확인에만 쓰고, 드라이브·연락처 권한은 묻지 않아요. <a className="text-muted underline" href={`${import.meta.env.BASE_URL}privacy.html`}>개인정보처리방침</a></p>
           </div>
         ) : (
           <p className="m-0 text-alert">{ERR.no_relay}</p>
