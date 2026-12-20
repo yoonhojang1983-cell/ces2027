@@ -75,6 +75,31 @@ describe.skipIf(!has)("relay core", () => {
     expect(after.as(after.login("M01"))("location.set", VEGAS).error).toBe("outside");
   });
 
+  it("shares schedule changes within the team that made them", () => {
+    const { login, as } = setup();
+    const a1 = as(login("M01"));
+    const a2 = as(login("M02"));
+    const b = as(login("M04"));
+    const edit = { schedule: "S028", date: "1/7", start: "09:15", minutes: 45, kind: "필수", title: "K-water관 전원 방문", place: "Venetian Hall G 62939", note: "" };
+    expect(a2("plan.edit", { ...edit, id: "e1", key: key() }).ok).toBe(true);
+    expect(a1("news").edits.map((e: { schedule: string; start: string; by: string }) => [e.schedule, e.start, e.by])).toEqual([["S028", "09:15", "M02"]]);
+    expect(b("news").edits).toEqual([]); // the other team keeps its own schedule
+    expect(a2("plan.edit", { ...edit, start: "25:00", id: "e2", key: key() }).error).toBe("bad_request");
+    expect(a2("plan.edit", { ...edit, kind: "파티", id: "e3", key: key() }).error).toBe("bad_request");
+    expect(a2("plan.edit", { schedule: "S028", reset: true, id: "e4", key: key() }).ok).toBe(true);
+    expect(a2("plan.edit", { ...edit, id: "e5" }).error).toBe("bad_request"); // a write needs its resend key
+    expect(a2("plan.edit", { ...edit, schedule: "S013", id: "e6", key: key() }).error).toBe("forbidden"); // a B team item
+    expect(a2("plan.edit", { ...edit, id: "e1", key: key() }).duplicate).toBe(true); // same change again
+  });
+
+  it("keeps the building a member checked in at, for the other team's map", () => {
+    const { login, as } = setup();
+    const a2 = as(login("M02"));
+    const b = as(login("M04"));
+    expect(a2("checkin", { schedule: "X1abc", kind: "arrive", at: 1, title: "현장 추가 방문", place: "LVCC West 4200", key: key() }).ok).toBe(true);
+    expect(b("news").checkins).toContainEqual(expect.objectContaining({ member: "M02", schedule: "X1abc", arrive: 1, place: "LVCC West 4200" }));
+  });
+
   it("lets only lead, collector and admin post notices; scope limits who sees them", () => {
     const { login, as } = setup();
     const lead = as(login("M01"));

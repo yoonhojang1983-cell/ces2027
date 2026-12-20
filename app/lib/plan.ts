@@ -5,9 +5,9 @@ export function tripDates(seed: Seed) {
   return [...new Set(seed.schedule.map((s) => s.date))].sort((a, b) => dateKey(a) - dateKey(b));
 }
 
-export function daySchedule(seed: Seed, team: string, date: string): ScheduleItem[] {
+export function daySchedule(seed: Seed, team: string, date: string, withCancelled = false): ScheduleItem[] {
   return seed.schedule
-    .filter((s) => s.date === date && (s.team === team || s.team === "전체" || s.team === "전원"))
+    .filter((s) => s.date === date && (s.team === team || s.team === "전체" || s.team === "전원") && (withCancelled || !s.cancelled))
     .sort((a, b) => toMinutes(a.start) - toMinutes(b.start));
 }
 

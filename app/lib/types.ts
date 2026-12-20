@@ -49,6 +49,27 @@ export interface ScheduleItem {
   title: string;
   place: string;
   note: string;
+  /** Changed on site by a member of the team (applied from the relay's schedule changes). */
+  edited?: { by: string; at: number; from?: ScheduleItem; pending?: boolean };
+  /** Cancelled on site: still listed (struck through), left out of routes, maps and "now / next". */
+  cancelled?: boolean;
+}
+
+export interface ScheduleEdit {
+  id: string; // this change
+  schedule: string; // the item changed (or a new id for an added item)
+  scope: string; // team
+  by: string;
+  at: number;
+  reset?: boolean; // back to the plan
+  deleted?: boolean; // cancelled
+  date?: string;
+  start?: string;
+  minutes?: number;
+  kind?: string;
+  title?: string;
+  place?: string;
+  note?: string;
 }
 
 export interface Place {
@@ -116,6 +137,9 @@ export interface CheckinRow {
   schedule: string;
   arrive?: number;
   leave?: number;
+  /** The item's name and place when the member checked in (as that member's team planned it). */
+  title?: string;
+  place?: string;
 }
 
 export interface News {
@@ -123,6 +147,7 @@ export interface News {
   notices: Notice[];
   locations: MemberLocation[];
   checkins: CheckinRow[];
+  edits?: ScheduleEdit[];
 }
 
 export interface MapBase {

@@ -1,27 +1,24 @@
 // Home: the day at a glance. Field mode puts the city map, the route and the next stop first;
 // review mode (after the day's last item) turns to what was recorded and what is left to send.
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { CityMap, type Mate } from "../components/CityMap";
 import { Icon } from "../components/Icon";
-import { Button, Pill, Sheet, toast } from "../components/ui";
+import { Button, Pill, Sheet } from "../components/ui";
 import { art, endOf, stopIndexFor, useDay, VENUE_ART, venueLogo, type Mode, useClock } from "../lib/day";
 import { db } from "../lib/db";
-import { getKv, setKv } from "../lib/db";
-import { memberXY, placeStops } from "../lib/geo";
+import { memberXY, placeStops, stopXY } from "../lib/geo";
 import { useLiveQuery } from "../lib/live";
 import { ago } from "../lib/location";
 import { useNav } from "../lib/nav";
 import { boothOf, companyForItem, daySchedule, tripDates } from "../lib/plan";
 import { googleGoUrl, stopOfText, textOf, walking } from "../lib/route";
 import { useApp } from "../lib/store";
-import { enqueue } from "../lib/sync";
-import { dateLabel, dow, hhmm, lastShuttle, nowMs, spanText, toMinutes } from "../lib/time";
+import { dateLabel, dow, hhmm, lastShuttle, lvNow, nowMs, spanText, toMinutes } from "../lib/time";
 import type { News, ScheduleItem, Seed, MapBase, Member } from "../lib/types";
 import { sendSentence } from "./Summary";
 import { useWakeLock } from "../lib/wake";
-import { haptic } from "../lib/haptic";
+import { useChecks } from "../lib/checkins";
 
-type Checks = Record<string, { arrive?: number; leave?: number }>;
 const VISIT = new Set(["방문", "필수", "투어"]);
 
 /** Everyone who shares a position, this phone included, for the maps. Hidden after 30 minutes. */
@@ -65,25 +62,53 @@ function apart(a: { lat: number; lng: number }, b: { lat: number; lng: number })
   return { m, dir };
 }
 
-function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (m: Mode) => void }) {
+const MODES: { m: Mode; icon: string; title: string; sub: string }[] = [
+  { m: "field", icon: "sun", title: "현장", sub: "일과 중 동선·체크인" },
+  { m: "review", icon: "moon", title: "정리", sub: "일과 후 보내기·요약" },
+];
+
+/** Field or review: both meanings are written on the switch, so nobody has to press it to find out. */
+function ModeBar({ day }: { day: Day }) {
+  const idx = day.mode === "field" ? 0 : 1;
   return (
-    <div className="flex rounded-full bg-night/55 p-1 ring-1 ring-white/20 backdrop-blur" role="radiogroup" aria-label="화면 모드">
-      {(
-        [
-          ["field", "현장"],
-          ["review", "정리"],
-        ] as const
-      ).map(([m, label]) => (
-        <button
-          key={m}
-          role="radio"
-          aria-checked={mode === m}
-          onClick={() => onChange(m)}
-          className={`min-h-[2.6rem] rounded-full px-4 text-[0.95rem] font-bold ${mode === m ? "bg-white text-night" : "text-white/80"}`}
-        >
-          {label}
-        </button>
-      ))}
+    <div className="-mx-3 -mt-4 bg-night px-3 pb-3 pt-1 text-white">
+      <div className="mx-auto max-w-5xl md:flex md:items-center md:gap-5">
+        <div role="radiogroup" aria-label="화면 모드" className="relative grid grid-cols-2 rounded-[18px] bg-white/[0.06] p-1 ring-1 ring-inset ring-white/10 md:w-[34rem] md:shrink-0">
+          <span aria-hidden className="seg-thumb pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-4px)] rounded-[14px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.25),0_6px_16px_rgba(0,0,0,0.22)]" style={{ transform: `translateX(${idx * 100}%)` }} />
+          {MODES.map((x) => {
+            const on = day.mode === x.m;
+            return (
+              <button
+                key={x.m}
+                role="radio"
+                aria-checked={on}
+                onClick={() => day.setMode(x.m)}
+                className={`press-flat relative z-[1] flex min-h-[3.6rem] items-center gap-2 rounded-[14px] px-2.5 py-2 text-left transition-colors duration-200 ${on ? "text-night" : "text-white/80"}`}
+              >
+                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${on ? (x.m === "field" ? "bg-[#fff1e6] text-ember" : "bg-[#e8eefb] text-navy") : "bg-white/[0.08] text-white/80"}`}>
+                  <Icon name={x.icon} size={20} />
+                </span>
+                <span className="min-w-0 leading-tight">
+                  <b className="block text-[1.05rem]">{x.title}</b>
+                  <span className={`block text-[0.78rem] font-medium leading-snug ${on ? "text-night/65" : "text-white/75"}`}>{x.sub}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="m-0 mt-2 flex min-h-[2.25rem] flex-wrap items-center gap-x-2 px-1 text-[0.85rem] text-white/65 md:mt-0">
+          {day.chosen && day.mode !== day.auto ? (
+            <>
+              직접 고른 화면이에요.
+              <button onClick={day.autoAgain} className="min-h-[2.25rem] rounded-full px-2 font-bold text-sky underline underline-offset-4">
+                시간에 맞춰 자동으로
+              </button>
+            </>
+          ) : (
+            <>{day.mode === "field" ? "오늘 일정이 끝나면 저절로 정리 화면으로 바뀌어요." : "오늘 일정이 끝나 정리 화면이에요. 다음 날 아침엔 현장으로 바뀌어요."}</>
+          )}
+        </p>
+      </div>
     </div>
   );
 }
@@ -95,33 +120,15 @@ export function Home() {
   if (!seed || !me || !day.view) {
     return <p className="m-0 rounded-[22px] bg-white p-5">일정을 받는 중이에요. 인터넷에 연결되어 있는지 확인해 주세요.</p>;
   }
-  return day.mode === "field" ? <Field day={day} /> : <Review day={day} />;
+  return (
+    <>
+      <ModeBar day={day} />
+      {day.mode === "field" ? <Field day={day} /> : <Review day={day} />}
+    </>
+  );
 }
 
 type Day = ReturnType<typeof useDay>;
-
-function useChecks() {
-  const [checks, setChecks] = useState<Checks>({});
-  useEffect(() => {
-    getKv<Checks>("myCheckins", {}).then(setChecks);
-  }, []);
-  async function check(s: ScheduleItem, kind: "arrive" | "leave") {
-    const before = checks;
-    const next = { ...checks, [s.id]: { ...checks[s.id], [kind]: Date.now() } };
-    setChecks(next);
-    haptic("success");
-    await setKv("myCheckins", next);
-    await enqueue("checkin", { schedule: s.id, kind, at: Date.now() }, `${s.title} ${kind === "arrive" ? "도착" : "종료"}`);
-    toast(kind === "arrive" ? "도착을 기록했어요." : "방문을 마쳤어요.", async () => {
-      setChecks(before);
-      await setKv("myCheckins", before);
-      await enqueue("checkin", { schedule: s.id, kind: "undo", at: Date.now() }, `${s.title} 되돌리기`);
-      const prev = before[s.id];
-      if (prev?.arrive) await enqueue("checkin", { schedule: s.id, kind: "arrive", at: prev.arrive }, `${s.title} 도착`);
-    });
-  }
-  return { checks, check };
-}
 
 function Field({ day }: { day: Day }) {
   const { seed, base, me, news, memberName, settings } = useApp();
@@ -129,7 +136,7 @@ function Field({ day }: { day: Day }) {
   const { view, clock } = day;
   const v = view!;
   const { checks, check } = useChecks();
-  const { mates } = useMates();
+  const { mates } = useEveryone();
   const stops = useMemo(() => (base && seed ? placeStops(base, seed, v.stops) : []), [base, seed, v.stops]);
   const main = v.now ?? v.next;
   const headIdx = main ? stopIndexFor(v.stops, textOf(main), v.preview ? 0 : v.stops.length - 1) : 0;
@@ -143,11 +150,11 @@ function Field({ day }: { day: Day }) {
   const korea = (clock.minutes + 17 * 60) % (24 * 60);
 
   return (
-    <div className="-mx-3 -mt-4 flex flex-col">
+    <div className="-mx-3 flex flex-col">
       <div className="relative">
         <CityMap base={base!} stops={stops} mates={mates} next={headIdx} done={v.preview ? 0 : headIdx} className="h-[44dvh] min-h-[300px]" inset={{ top: 84, bottom: 92, left: 16, right: 16 }} label={`오늘 동선과 동료 위치 지도. 들르는 곳 ${stops.length}곳`}>
           <button onClick={() => nav.open({ kind: "mates" })} className="press-flat absolute inset-0 z-0" aria-label="지도 크게 보기" />
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-night/90 to-transparent" />
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-night from-15% to-transparent" />
           <div className="absolute left-4 top-3 text-white">
             <p className="num m-0 text-[1.55rem] font-semibold leading-tight">
               {v.date.replace("/", ".")} <span className="text-[1rem] font-medium text-white/70">{dow(v.date)}요일</span>
@@ -156,19 +163,11 @@ function Field({ day }: { day: Day }) {
               {me!.team}조 · 현지 <span className="num">{hhmm(clock.minutes)}</span> · 한국 <span className="num">{hhmm(korea)}</span>
             </p>
           </div>
-          <div className="absolute right-3 top-3 z-10">
-            <ModeSwitch mode={day.mode} onChange={day.setMode} />
-          </div>
           <div className="absolute bottom-10 left-3 z-10 flex flex-wrap gap-2">
-            {settings.share ? (
-              <span className="rounded-full bg-night/70 px-3 py-1.5 text-[0.85rem] font-semibold text-white ring-1 ring-white/15 backdrop-blur">
-                {mates.filter((m) => !m.me).length ? `동료 ${mates.filter((m) => !m.me).length}명 보는 중` : "아직 보이는 동료가 없어요"}
-              </span>
-            ) : (
-              <button onClick={() => nav.open({ kind: "mates" })} className="rounded-full bg-white px-3 py-1.5 text-[0.85rem] font-bold text-night">
-                위치 공유를 켜면 동료가 보여요
-              </button>
-            )}
+            <button onClick={() => nav.open({ kind: "mates" })} className="flex min-h-[2.5rem] items-center gap-1.5 rounded-full bg-white px-3.5 text-[0.88rem] font-bold text-night shadow-lg">
+              <Icon name="people" size={17} />
+              출장자 위치 {mates.filter((m) => !m.me).length ? <span className="num">{mates.filter((m) => !m.me).length}명</span> : settings.share ? "" : "· 공유 꺼짐"}
+            </button>
           </div>
           <span className="pointer-events-none absolute bottom-10 right-3 z-10 flex items-center gap-1 rounded-full bg-night/70 px-3 py-1.5 text-[0.85rem] font-semibold text-white ring-1 ring-white/15">
             <Icon name="expand" size={16} /> 크게
@@ -280,7 +279,7 @@ function Field({ day }: { day: Day }) {
 
         {later.length > 0 && (
           <section className="rounded-[22px] bg-white px-5 py-3 card-edge">
-            <h2 className="m-0 py-1 text-[1rem] font-semibold text-muted">이어서</h2>
+            <h2 className="m-0 py-1 sec-title">이어서</h2>
             <ul className="m-0 list-none p-0">
               {later.map((s) => (
                 <li key={s.id} className="flex gap-4 border-t border-line py-3 first:border-0">
@@ -328,7 +327,7 @@ export function DayStrip({ day, active }: { day: Day; active?: number }) {
   return (
     <section aria-label="오늘 동선">
       <div className="mb-2 flex items-baseline justify-between px-1">
-        <h2 className="m-0 text-[1rem] font-semibold text-muted">오늘 동선</h2>
+        <h2 className="m-0 sec-title">오늘 동선</h2>
         <span className="text-[0.9rem] text-muted">{v.stops.length - 1}번 이동</span>
       </div>
       <ol className="scroll-x -mx-3 m-0 flex list-none gap-2 overflow-x-auto px-3 pb-1">
@@ -382,13 +381,10 @@ function Review({ day }: { day: Day }) {
   const photos = today.filter((c) => c.thumb).slice(0, 8);
 
   return (
-    <div className="-mx-3 -mt-4 flex flex-col">
+    <div className="-mx-3 flex flex-col">
       <div className="relative h-[36dvh] min-h-[260px] overflow-hidden bg-night">
         <img src={art("art/hero-night.webp")} alt="" className="absolute inset-0 h-full w-full object-cover object-[50%_40%] opacity-80" />
         <div className="absolute inset-0 bg-gradient-to-b from-night/70 via-transparent to-night" />
-        <div className="absolute right-3 top-3">
-          <ModeSwitch mode={day.mode} onChange={day.setMode} />
-        </div>
         <div className="absolute bottom-10 left-4 right-4 text-white">
           <p className="num m-0 text-[1rem] text-white/70">
             {v.date.replace("/", ".")} {dow(v.date)}요일 · {me!.team}조
@@ -414,7 +410,7 @@ function Review({ day }: { day: Day }) {
         </dl>
 
         <section className="rounded-[22px] bg-white px-5 py-3 card-edge">
-          <h2 className="m-0 py-1 text-[1rem] font-semibold text-muted">오늘 방문 일정</h2>
+          <h2 className="m-0 py-1 sec-title">오늘 방문 일정</h2>
           {visits.length === 0 ? (
             <p className="m-0 py-2 text-muted">오늘은 기업 방문 일정이 없어요.</p>
           ) : (
@@ -474,7 +470,7 @@ function Review({ day }: { day: Day }) {
 
         {nextItems.length > 0 && (
           <section className="rounded-[22px] bg-white px-5 py-3 card-edge">
-            <h2 className="m-0 py-1 text-[1rem] font-semibold text-muted">
+            <h2 className="m-0 py-1 sec-title">
               내일 <span className="num">{tomorrow}</span> {dow(tomorrow)}요일 첫 일정
             </h2>
             <ul className="m-0 list-none p-0">
@@ -508,22 +504,82 @@ function Review({ day }: { day: Day }) {
 }
 
 /** The big map: everyone sharing, the route, and a way to each of them. */
+/** Everyone on the trip: a live position when the member shares it, otherwise the building of their
+ *  last check-in today (from the schedule), otherwise nothing. */
+function useEveryone() {
+  const { seed, planSeed, base, news, me } = useApp();
+  const { list } = useMates();
+  const { checks } = useChecks();
+  const tick = useClock().minutes;
+  return useMemo(() => {
+    if (!seed || !base || !me) return { people: [], mates: [] as Mate[] };
+    const now = Date.now();
+    const today = lvNow(now).date;
+    const items = new Map([...(planSeed?.schedule ?? []), ...seed.schedule].map((s) => [s.id, s]));
+    // My own check-ins count at once, before the relay has them.
+    const rows = [
+      ...(news?.checkins ?? []).filter((c) => c.member !== me.id),
+      ...Object.entries(checks).map(([schedule, c]) => ({ member: me.id, schedule, arrive: c.arrive, title: undefined, place: undefined })),
+    ];
+    const people = seed.members.map((m) => {
+      const live = list.find((l) => l.id === m.id);
+      // Only today's check-ins (Las Vegas date): yesterday's building says nothing about now.
+      const last = rows
+        .filter((c) => c.member === m.id && c.arrive && c.arrive <= now + 60_000 && lvNow(c.arrive).date === today)
+        .sort((a, b) => b.arrive! - a.arrive!)[0];
+      // The name and place the member saw when checking in (their team may have changed the item).
+      const known = last ? items.get(last.schedule) : undefined;
+      const item = last && (known || last.title) ? { ...(known ?? { id: last.schedule, date: today, team: m.team, start: "", minutes: 0, kind: "방문", note: "" }), title: last.title || known?.title || "", place: last.place || known?.place || "" } as ScheduleItem : undefined;
+      const key = item ? stopOfText(textOf(item), null) : null;
+      const xy = key && key !== "same" ? stopXY(base, seed, key) : item && /LVCC/i.test(item.place) ? stopXY(base, seed, "lvcc") : undefined;
+      return { m, me: m.id === me.id, live, check: last && item ? { at: last.arrive!, item, xy } : undefined };
+    });
+    // Several people checked in at one building: spread their tags in a small ring.
+    const seen = new Map<string, number>();
+    const mates: Mate[] = [];
+    for (const p of people) {
+      const short = p.me ? "나" : p.m.name.length >= 3 ? p.m.name.slice(1, 3) : p.m.name;
+      if (p.live) {
+        mates.push({ id: p.m.id, label: short, name: p.me ? "나" : p.m.name, team: p.m.team, xy: memberXY(base, { ...p.live, hall: "", acc: 0 }), stale: now - p.live.at > 10 * 60_000, acc: 0, me: p.me });
+      } else if (p.check?.xy) {
+        const k = p.check.xy.join(",");
+        const i = seen.get(k) ?? 0;
+        seen.set(k, i + 1);
+        const a = (i * 2 * Math.PI) / 6;
+        const r = i ? 70 : 0;
+        mates.push({ id: p.m.id, label: short, name: p.me ? "나" : p.m.name, team: p.m.team, xy: [p.check.xy[0] + Math.cos(a) * r, p.check.xy[1] + Math.sin(a) * r], stale: false, acc: 0, me: p.me, checkin: true });
+      }
+    }
+    return { people, mates };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [seed, planSeed, base, news, me, list, tick, checks]);
+}
+
 export function MatesSheet({ onClose, focus: first }: { onClose: () => void; focus?: string }) {
   const [focus, setFocus] = useState<string | undefined>(first);
   const mapBox = useRef<HTMLDivElement>(null);
-  const { base, seed, settings, setSettings } = useApp();
+  const { base, seed, settings, setSettings, me } = useApp();
   const nav = useNav();
   const day = useDay();
-  const { mates, list } = useMates();
+  const { list } = useMates();
+  const { people, mates } = useEveryone();
   const stops = useMemo(() => (base && seed && day.view ? placeStops(base, seed, day.view.stops) : []), [base, seed, day.view]);
   const v = day.view;
   const head = v && (v.now ?? v.next) ? stopIndexFor(v.stops, textOf((v.now ?? v.next)!), 0) : undefined;
-  if (!base) return null;
+  if (!base || !me) return null;
+  const mine = list.find((x) => x.me);
+  const shown = mates.length;
+  const teams: ("A" | "B")[] = me.team === "B" ? ["B", "A"] : ["A", "B"];
   return (
-    <Sheet title="지도 크게 보기" onClose={onClose} wide>
+    <Sheet title="출장자 모두의 위치" onClose={onClose} wide>
       <div ref={mapBox} />
-      <CityMap base={base} stops={stops} mates={mates} focusId={focus} next={head} done={v?.preview ? 0 : head} interactive className="h-[58dvh]" inset={{ top: 16, right: 68, bottom: 28, left: 16 }} label="동료 위치와 오늘 동선 지도. 두 손가락으로 크기를 바꿔요." />
-      <div className="flex flex-col gap-3 px-4 pb-4">
+      <div className="relative">
+        <CityMap base={base} stops={stops} mates={mates} focusId={focus} next={head} done={v?.preview ? 0 : head} interactive className="h-[56dvh]" inset={{ top: 16, right: 68, bottom: 28, left: 16 }} label={`출장자 ${shown}명의 위치와 오늘 동선 지도`} />
+        <p className="pointer-events-none absolute bottom-3 left-3 m-0 rounded-full bg-night/75 px-3 py-1.5 text-[0.85rem] font-semibold text-white ring-1 ring-white/15 backdrop-blur">
+          지도에 <span className="num">{shown}</span>명 / 전체 <span className="num">{people.length}</span>명
+        </p>
+      </div>
+      <div className="flex flex-col gap-4 px-4 pb-4">
         <p className="m-0 flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.9rem] text-muted">
           <span className="flex items-center gap-1.5">
             <i className="inline-block h-3 w-3 rounded-full bg-water" /> A조
@@ -532,57 +588,68 @@ export function MatesSheet({ onClose, focus: first }: { onClose: () => void; foc
             <i className="inline-block h-3 w-3 rounded-full bg-[#18a879]" /> B조
           </span>
           <span className="flex items-center gap-1.5">
-            <i className="inline-block h-3 w-3 rounded-full bg-ember" /> 다음 갈 곳
+            <i className="inline-block h-3 w-3 rounded-full ring-2 ring-white ring-offset-0 bg-muted/60" /> 원: 실시간 위치
           </span>
-          <span>흐린 점: 10분 넘은 위치</span>
+          <span className="flex items-center gap-1.5">
+            <i className="inline-block h-3 w-3 rounded-[3px] border border-dashed border-muted bg-muted/30" /> 네모: 마지막 체크인 건물
+          </span>
         </p>
-        {!settings.share ? (
+
+        {teams.map((t) => (
+          <section key={t}>
+            <h2 className="m-0 mb-2 flex items-baseline gap-2 text-[1.05rem] font-bold">
+              {t}조 {t === me.team && <span className="text-[0.85rem] font-semibold text-muted">우리 조</span>}
+            </h2>
+            <ul className="m-0 list-none rounded-[22px] bg-white px-5 py-1 card-edge">
+              {people
+                .filter((p) => p.m.team === t)
+                .map((p) => {
+                  const on = focus === p.m.id;
+                  const gap = mine && p.live && !p.me ? apart(mine, p.live) : null;
+                  const where = p.live
+                    ? `실시간 위치 · ${ago(p.live.at)}${gap && gap.m >= 30 ? ` · 나와 직선 ${gap.m < 1000 ? `${gap.m}m` : `${(gap.m / 1000).toFixed(1)}km`}` : gap ? " · 바로 근처" : ""}`
+                    : p.check
+                      ? `체크인 ${hhmm(lvNow(p.check.at).minutes)} · ${p.check.item.title} (${p.check.item.place.replace(/\s*\d{4,6}\s*$/, "")})`
+                      : "아직 위치·체크인이 없어요";
+                  const canShow = !!(p.live || p.check?.xy);
+                  return (
+                    <li key={p.m.id} className="border-t border-line first:border-0">
+                      <button
+                        disabled={!canShow}
+                        onClick={() => {
+                          setFocus(on ? undefined : p.m.id);
+                          mapBox.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+                        }}
+                        aria-pressed={on}
+                        className="flex min-h-[3.6rem] w-full items-center justify-between gap-3 py-3 text-left disabled:opacity-100"
+                      >
+                        <span className="flex min-w-0 items-center gap-3">
+                          <span className={`flex h-10 w-10 shrink-0 items-center justify-center text-[0.85rem] font-bold text-white ${p.live ? "rounded-full" : "rounded-[12px]"} ${canShow ? (t === "A" ? "bg-water" : "bg-[#18a879]") : "bg-line text-muted"}`}>
+                            {p.me ? "나" : p.m.name.slice(1, 3) || p.m.name}
+                          </span>
+                          <span className="min-w-0">
+                            <b>{p.me ? `${p.m.name} (나)` : p.m.name}</b> <span className="text-[0.9rem] text-muted">{p.m.title}</span>
+                            <span className="block text-[0.92rem] text-muted">{where}</span>
+                          </span>
+                        </span>
+                        {canShow && <span className={`inline-flex min-h-[2.5rem] shrink-0 items-center rounded-full px-3.5 text-[0.9rem] font-bold ${on ? "bg-night text-white" : "bg-white text-navy ring-1 ring-navy/25"}`}>{on ? "전체" : "보기"}</span>}
+                      </button>
+                    </li>
+                  );
+                })}
+            </ul>
+          </section>
+        ))}
+
+        {!settings.share && (
           <div className="rounded-[22px] bg-white p-5 card-edge">
-            <p className="m-0 mb-3">위치 공유를 켠 사람끼리만 서로의 위치가 보여요. 위치는 30분이 지나면 지워지고, 출장 기간(1/5~1/9)에 미국 안에서만 보내요.</p>
+            <p className="m-0 mb-3">위치 공유를 켜면 원(실시간)으로 보여요. 켜지 않아도 일정에서 [도착 체크인]을 누르면 그 건물에 네모로 보여요. 위치는 30분이 지나면 지워지고, 출장 기간(1/5~1/9)에 미국 안에서만 보내요.</p>
             <Button className="w-full" onClick={() => setSettings({ share: true, shareMode: "24h", sharePaused: false, shareSince: Date.now() })}>
               위치 공유 켜기
             </Button>
           </div>
-        ) : list.length === 0 ? (
-          <p className="m-0 rounded-[22px] bg-white p-5 text-muted">지금 보이는 사람이 없어요. 공유를 켠 사람끼리만 보여요.</p>
-        ) : (
-          <>
-          <ul className="m-0 list-none rounded-[22px] bg-white px-5 py-1 card-edge">
-            {list.map((l) => {
-              const mine = list.find((x) => x.me);
-              const gap = mine && !l.me ? apart(mine, l) : null;
-              const old = (t: number) => Date.now() - t > 10 * 60_000;
-              const gapText = !gap
-                ? ""
-                : old(mine!.at) || old(l.at)
-                  ? `${old(mine!.at) ? "내" : "이 동료"} 위치가 10분 넘게 갱신되지 않아 거리를 계산하지 않았어요`
-                  : gap.m < 30
-                    ? "바로 근처(30m 안)"
-                    : `직선 약 ${gap.m < 1000 ? `${gap.m}m` : `${(gap.m / 1000).toFixed(1)}km`} · ${gap.dir}쪽 · 걸어서 대략 ${Math.max(1, Math.round((gap.m * 1.3) / 70))}분`;
-              const on = focus === l.id;
-              return (
-                <li key={l.id} className="border-t border-line first:border-0">
-                  <button
-                    onClick={() => {
-                      setFocus(on ? undefined : l.id);
-                      mapBox.current?.scrollIntoView({ block: "start", behavior: "smooth" });
-                    }}
-                    aria-pressed={on}
-                    className="flex min-h-[3.5rem] w-full items-center justify-between gap-3 py-3 text-left"
-                  >
-                    <span>
-                      <b>{l.me ? "나" : l.name}</b> <span className="text-muted">· {ago(l.at)}</span>
-                      {gapText && <span className="num block text-[0.95rem] text-muted">{gapText}</span>}
-                    </span>
-                    <span className={`inline-flex min-h-[2.5rem] shrink-0 items-center rounded-full px-3.5 text-[0.92rem] font-bold ${on ? "bg-night text-white" : "bg-white text-navy ring-1 ring-navy/25"}`}>{on ? "전체 지도" : "위치 보기"}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-          <p className="m-0 text-[0.88rem] text-muted">동료 위치는 이 앱 지도에서만 보여요. 다른 앱이나 지도 서비스로 보내지 않아요. 거리·시간은 직선거리로 어림한 값이에요.</p>
-          </>
         )}
+        <p className="m-0 text-[0.88rem] text-muted">위치와 체크인은 출장자끼리 이 앱 지도에서만 보여요. 다른 앱이나 지도 서비스로 보내지 않아요.</p>
         <button
           onClick={() => {
             onClose();
@@ -591,7 +658,7 @@ export function MatesSheet({ onClose, focus: first }: { onClose: () => void; foc
           }}
           className="min-h-[3rem] rounded-2xl font-bold text-navy"
         >
-          공유 방식 바꾸기 · 전시장 평면도
+          전시장 평면도 보기
         </button>
       </div>
     </Sheet>

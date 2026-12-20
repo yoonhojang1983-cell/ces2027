@@ -19,6 +19,7 @@ export function memoryStore(seedPath) {
   const notices = [];
   const receipts = [];
   const checkins = new Map();
+  const edits = [];
   const consent = new Map();
   const locations = new Map();
   const sos = {};
@@ -48,10 +49,13 @@ export function memoryStore(seedPath) {
       if (!receipts.some((x) => x.notice === r.notice && x.member === r.member)) receipts.push(r);
     },
     checkins: () => [...checkins.values()],
+    edits: () => edits.slice(),
+    addEdit: (e) => edits.push(e),
     putCheckin: (c) => {
       const k = c.member + ":" + c.schedule;
       if (c.kind === "undo") return checkins.delete(k);
-      checkins.set(k, { ...(checkins.get(k) || { member: c.member, schedule: c.schedule }), [c.kind]: c.at });
+      const at = c.kind === "arrive" && (c.title || c.place) ? { title: c.title || undefined, place: c.place || undefined } : {};
+      checkins.set(k, { ...(checkins.get(k) || { member: c.member, schedule: c.schedule }), [c.kind]: c.at, ...at });
     },
     getConsent: (id) => consent.get(id) ?? null,
     putConsent: (id, v) => consent.set(id, v),

@@ -102,13 +102,43 @@ export function MapView({ date }: { date?: string } = {}) {
     } else setView(frame);
   }, [frame, focus, layer, seed]);
 
+  // The wheel zooms around the pointer and never scrolls the page (a non-passive native listener).
+  const wheelFrame = useRef(frame);
+  wheelFrame.current = frame;
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      const f = wheelFrame.current;
+      const r = el.getBoundingClientRect();
+      if (!f || !e.deltaY || !r.width || !r.height) return;
+      e.preventDefault();
+      // Lines or pages (some mice and browsers) count as pixels too.
+      const dy = e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 300 : 1);
+      const k = Math.exp(Math.max(-0.5, Math.min(0.5, dy * 0.0025)));
+      // The plan point under the pointer stays under it (the plan may be letterboxed in its box).
+      const m = el.getScreenCTM();
+      if (!m) return;
+      const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
+      setView((v) => {
+        if (!v) return v;
+        const w = Math.min(f.w * 1.5, Math.max(f.w * 0.08, v.w * k));
+        const q = w / v.w;
+        return { x: p.x - (p.x - v.x) * q, y: p.y - (p.y - v.y) * q, w, h: v.h * q };
+      });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+    // The listener goes on when the plan's svg is drawn (it is not drawn while anything is missing).
+  }, [!!(base && view && frame)]);
+
   if (!base || !view || !frame) return <Section title="지도">지도를 여는 중이에요…</Section>;
 
   // Zoom keeps the centre; between 8 % and 150 % of the whole layer.
-  const scaled = (v: View, k: number): View => {
+  const scaled = (v: View, k: number, fx = 0.5, fy = 0.5): View => {
     const w = Math.min(frame.w * 1.5, Math.max(frame.w * 0.08, v.w * k));
     const r = w / v.w;
-    return { x: v.x + (v.w * (1 - r)) / 2, y: v.y + (v.h * (1 - r)) / 2, w, h: v.h * r };
+    return { x: v.x + v.w * (1 - r) * fx, y: v.y + v.h * (1 - r) * fy, w, h: v.h * r };
   };
   const zoom = (k: number) => setView((v) => v && scaled(v, k));
   const startGesture = (v: View) => {
@@ -280,7 +310,6 @@ export function MapView({ date }: { date?: string } = {}) {
           onPointerMove={move}
           onPointerUp={up}
           onPointerCancel={(e) => up(e, true)}
-          onWheel={(e) => zoom(e.deltaY > 0 ? 1.2 : 1 / 1.2)}
           role="group"
           aria-label={layer === "city" ? "라스베이거스 도시 지도" : `${hall?.name} 평면도`}
         >

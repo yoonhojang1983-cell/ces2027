@@ -45,11 +45,13 @@ button:not(:disabled):active, a[href]:active, [role="tab"]:active, [role="radio"
 body { background: linear-gradient(180deg, #f1f4f9 0%, #e9eef5 100%) fixed; }
 .card, .card-edge {
   box-shadow:
-    0 0 0 1px rgba(11, 27, 51, 0.06),
-    0 1px 2px rgba(10, 30, 60, 0.06),
-    0 12px 28px -14px rgba(10, 30, 60, 0.22);
+    0 0 0 1px rgba(11, 27, 51, 0.05),
+    0 1px 1px rgba(10, 30, 60, 0.04),
+    0 18px 36px -24px rgba(10, 30, 60, 0.28);
 }
-.card { background: #fff; border-radius: 22px; }
+.card { background: #fff; border-radius: 24px; }
+/* Section titles: ink, not grey; the hierarchy comes from size and weight. */
+.sec-title { font-size: 1.06rem; font-weight: 700; color: var(--color-ink); letter-spacing: -0.012em; }
 /* Raised controls: a light top edge and a shadow tinted with the control's own colour. */
 .btn-primary {
   background: linear-gradient(180deg, #17407a 0%, #0e2f5a 100%);

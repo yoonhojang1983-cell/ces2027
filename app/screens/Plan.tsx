@@ -9,8 +9,10 @@ import { useNav, type PlanView } from "../lib/nav";
 import { boothOf, boothOrder, companyForItem, daySchedule, endOf, focusDate, tripDates } from "../lib/plan";
 import { dayStops, googleDayUrl, googleGoUrl, stopInfo, stopOfText, textOf, walking, type Stop, type StopKey } from "../lib/route";
 import { useApp } from "../lib/store";
-import { dow, hhmm, toMinutes } from "../lib/time";
+import { dow, hhmm, lvNow, toMinutes } from "../lib/time";
 import type { ScheduleItem } from "../lib/types";
+import { CHECK_KINDS, useChecks, useTeamChecks } from "../lib/checkins";
+import { changeText } from "../lib/edits";
 import { MapView } from "./MapView";
 
 const VIEWS: [PlanView, string, string][] = [
@@ -143,6 +145,30 @@ export function Plan() {
         <>
           <DayBar items={day.items} groups={day.groups} date={d} now={isToday ? clock.minutes : undefined} onPick={(id) => document.getElementById(`it-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" })} />
           <Timeline items={day.items} groups={day.groups} stops={day.stops} nowId={nowItem?.id} past={(s) => isToday && endOf(s) <= clock.minutes} openCompany={(id) => nav.open({ kind: "company", id })} />
+          <div className="flex flex-col gap-3 px-3 pt-4">
+            <button onClick={() => nav.open({ kind: "editItem", date: d })} className="btn-secondary flex min-h-[3.4rem] items-center justify-center gap-2 rounded-2xl font-bold">
+              <Icon name="plus" size={20} /> 이 날 일정 추가
+            </button>
+            {(() => {
+              const off = daySchedule(seed, me.team, d, true).filter((s) => s.cancelled);
+              return off.length ? (
+                <section className="rounded-[22px] bg-white/60 px-4 py-3 ring-1 ring-line">
+                  <h3 className="m-0 mb-1 text-[0.95rem] font-bold text-muted">취소한 일정 {off.length}개</h3>
+                  <ul className="m-0 list-none p-0">
+                    {off.map((s) => (
+                      <li key={s.id} className="flex items-center gap-3 border-t border-line py-2 first:border-0">
+                        <span className="num w-[3.2rem] shrink-0 text-muted line-through">{s.start}</span>
+                        <span className="min-w-0 flex-1 text-muted line-through">{s.title}</span>
+                        <button onClick={() => nav.open({ kind: "editItem", id: s.id, date: d })} className="min-h-[2.75rem] shrink-0 rounded-xl px-3 font-bold text-navy">
+                          보기
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null;
+            })()}
+          </div>
         </>
       )}
     </div>
@@ -220,6 +246,9 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
   const nav = useNav();
   // Booth visits numbered in the day's order: the same numbers as on the floor plan.
   const order = useMemo(() => new Map(seed ? boothOrder(seed, items).map((o) => [o.item.id, o.n]) : []), [seed, items]);
+  const { checks, check, undo } = useChecks();
+  const team = useTeamChecks(checks);
+  const { memberName, me } = useApp();
   return (
     <ol className="m-0 flex list-none flex-col gap-3 px-3 pt-4">
       {groups.map((g, gi) => {
@@ -244,7 +273,7 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
             )}
             <section className="overflow-hidden rounded-[22px] bg-white card-edge">
               <header className="flex items-center gap-3 border-b border-line px-4 py-3">
-                <span className="flex h-14 w-[4.5rem] shrink-0 items-center justify-center">
+                <span className="flex h-12 w-[3.6rem] shrink-0 items-center justify-center md:h-14 md:w-[4.5rem]">
                   {VENUE_ART[g.stop.key] ? <img src={art(VENUE_ART[g.stop.key]!)} alt="" className="h-full w-full object-contain drop-shadow-[0_4px_6px_rgba(10,30,60,0.16)]" /> : <span className="num text-[1.3rem] font-semibold text-navy/60">H</span>}
                 </span>
                 <div className="min-w-0 flex-1">
@@ -299,14 +328,51 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
                           {s.minutes ? ` · ${s.minutes}분` : ""}
                         </span>
                         {c?.short && <span className="mt-0.5 block text-[0.92rem]">{c.short}</span>}
+                        {s.edited && (
+                          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#fff1e6] px-2.5 py-0.5 text-[0.82rem] font-bold text-[#b0480c]">
+                            <Icon name="edit" size={13} /> {changeText(s)} · {memberName(s.edited.by).split(" ")[0]}
+                            {s.edited.pending && " · 보내는 중"}
+                          </span>
+                        )}
                       </span>
                       {c && <Icon name="company" size={20} className="mt-1 shrink-0 text-navy/50" />}
                     </>
                   );
-                  const onMap = order.get(s.id) && booth && (
-                    <button onClick={() => nav.showOnMap(booth)} className="btn-secondary mb-3 ml-[5.4rem] inline-flex min-h-[3rem] items-center gap-1.5 rounded-xl px-3.5 text-[0.95rem] font-bold" aria-label={`부스 ${booth} 평면도에서 보기`}>
-                      <Icon name="map" size={16} /> 평면도에서 <span className="num">{order.get(s.id)}</span>번 보기
-                    </button>
+                  const mine = checks[s.id];
+                  const t = team(s.id);
+                  const canCheck = CHECK_KINDS.has(s.kind);
+                  const onMap = (
+                    <div className="mb-3 flex flex-wrap items-center gap-1.5 md:ml-[5.4rem] md:gap-2">
+                      {canCheck &&
+                        (mine?.arrive ? (
+                          <button
+                            onClick={() => {
+                              if (window.confirm(`${s.title} 도착 체크인을 취소할까요?`)) void undo(s);
+                            }}
+                            className="press-flat inline-flex min-h-[2.75rem] items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#e3f4ea] px-2.5 text-[0.86rem] font-bold text-ok"
+                            aria-label={`${s.title} 도착 ${hhmm(lvNow(mine.arrive).minutes)}. 누르면 취소`}
+                          >
+                            <Icon name="check" size={15} /> 도착 <span className="num">{hhmm(lvNow(mine.arrive).minutes)}</span>
+                          </button>
+                        ) : (
+                          <button onClick={() => check(s, "arrive")} className="btn-ember inline-flex min-h-[2.75rem] items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-[0.86rem] font-bold" aria-label={`${s.title} 도착 체크인`}>
+                            <Icon name="flag" size={15} /> 도착 체크인
+                          </button>
+                        ))}
+                      {order.get(s.id) && booth && (
+                        <button onClick={() => nav.showOnMap(booth)} className="btn-secondary inline-flex min-h-[2.75rem] items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-[0.86rem] font-bold" aria-label={`부스 ${booth} 평면도에서 보기`}>
+                          <Icon name="map" size={15} /> 평면도
+                        </button>
+                      )}
+                      <button onClick={() => nav.open({ kind: "editItem", id: s.id, date: s.date })} className="inline-flex min-h-[2.75rem] items-center gap-1 whitespace-nowrap rounded-xl px-2 text-[0.86rem] font-bold text-navy/80" aria-label={`${s.title} 고치기`}>
+                        <Icon name="edit" size={15} /> 고치기
+                      </button>
+                      {canCheck && t.arrived > 0 && (
+                        <span className="text-[0.85rem] text-muted" title={t.members.map((m) => memberName(m)).join(", ")}>
+                          {me?.team}조 <span className="num">{t.arrived}</span>/<span className="num">{t.of}</span>명 도착
+                        </span>
+                      )}
+                    </div>
                   );
                   return (
                     <li key={s.id} id={`it-${s.id}`} className={`scroll-mt-24 border-t border-line first:border-0 ${past(s) ? "opacity-50" : ""}`}>

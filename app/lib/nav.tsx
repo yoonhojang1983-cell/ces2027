@@ -13,6 +13,7 @@ export type Overlay =
   | { kind: "mates"; focus?: string }
   | { kind: "amenities"; at?: import("./route").StopKey }
   | { kind: "routeMap"; date: string }
+  | { kind: "editItem"; id?: string; date: string }
   | null;
 
 export interface Nav {

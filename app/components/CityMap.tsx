@@ -16,6 +16,8 @@ export interface Mate {
   xy: XY;
   stale: boolean;
   acc: number;
+  /** Placed at the building of the member's last check-in (no live position): drawn as a tag, not a dot. */
+  checkin?: boolean;
 }
 
 type View = { x: number; y: number; w: number; h: number };
@@ -195,20 +197,18 @@ export function CityMap({
     const el = svgRef.current;
     if (!el || !interactive) return;
     const onWheel = (e: WheelEvent) => {
-      // A map inside a scrolling page zooms only with Ctrl (or ⌘) held, so the wheel still scrolls the page.
-      if (onExpand && !e.ctrlKey && !e.metaKey) return;
       const r = el.getBoundingClientRect();
       if (!e.deltaY || !r.width || !r.height) return;
       e.preventDefault();
       stopGlide();
       touched.current = true;
-      const k = Math.exp(Math.max(-0.5, Math.min(0.5, e.deltaY * 0.0025)));
+      const k = Math.exp(Math.max(-0.5, Math.min(0.5, e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 300 : 1) * 0.0025)));
       setView((v) => scaled(v, k, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height));
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [interactive, maxW, !!onExpand]);
+  }, [interactive, maxW]);
   const start = (v: View) => {
     const ps = [...pointers.current.values()];
     gesture.current = {
@@ -387,8 +387,12 @@ export function CityMap({
                   </text>
                 </>
               )}
-              <circle cx={m.xy[0]} cy={m.xy[1]} r={Math.max(m.acc, r * 1.4)} fill="#7fd3f6" opacity={0.12} />
-              <circle cx={m.xy[0]} cy={m.xy[1]} r={r} fill={m.me ? "#ffffff" : m.team === "A" ? "#2f7fe0" : "#18a879"} stroke={m.me ? "#ff7a2f" : "#fff"} strokeWidth={u * 0.5} />
+              {!m.checkin && <circle cx={m.xy[0]} cy={m.xy[1]} r={Math.max(m.acc, r * 1.4)} fill="#7fd3f6" opacity={0.12} />}
+              {m.checkin ? (
+                <rect x={m.xy[0] - r} y={m.xy[1] - r} width={r * 2} height={r * 2} rx={r * 0.45} fill={m.me ? "#ffffff" : m.team === "A" ? "#2f7fe0" : "#18a879"} stroke={m.me ? "#ff7a2f" : "#fff"} strokeWidth={u * 0.5} strokeDasharray={`${u * 0.9} ${u * 0.6}`} />
+              ) : (
+                <circle cx={m.xy[0]} cy={m.xy[1]} r={r} fill={m.me ? "#ffffff" : m.team === "A" ? "#2f7fe0" : "#18a879"} stroke={m.me ? "#ff7a2f" : "#fff"} strokeWidth={u * 0.5} />
+              )}
               <text x={m.xy[0]} y={m.xy[1] + r * 0.33} fontSize={m.label.length > 1 ? r * 0.82 : r * 1.05} textAnchor="middle" fill={m.me ? "#0a1e3c" : "#fff"} fontWeight={700}>
                 {m.label}
               </text>

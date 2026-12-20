@@ -39,7 +39,7 @@ export function Section({ title, children, right }: { title?: string; children: 
     <section className="card p-5">
       {(title || right) && (
         <div className="mb-3 flex items-center justify-between gap-3">
-          {title && <h2 className="m-0 text-[1rem] font-semibold text-muted">{title}</h2>}
+          {title && <h2 className="m-0 sec-title">{title}</h2>}
           {right}
         </div>
       )}

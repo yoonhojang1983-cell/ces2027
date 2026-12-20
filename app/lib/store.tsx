@@ -1,8 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { getKv, setKv, wipeDevice } from "./db";
+import { db, getKv, setKv, wipeDevice } from "./db";
+import { toast } from "../components/ui";
 import { call, RelayError } from "./relay";
 import { flush, onSyncChange, startSync, syncState, type SyncState } from "./sync";
-import type { MapBase, Member, News, Seed } from "./types";
+import { applyEdits } from "./edits";
+import { enqueue, uid } from "./sync";
+import type { MapBase, Member, News, ScheduleEdit, Seed } from "./types";
 
 export interface Settings {
   scale: 1 | 1.15 | 1.3;
@@ -35,6 +38,10 @@ interface Ctx {
   relogin: boolean;
   /** Show a notice as confirmed at once; the confirmation itself goes through the send queue. */
   ackLocal: (id: string) => void;
+  /** The schedule as planned, before changes made on site. */
+  planSeed: Seed | null;
+  /** Change, add, cancel or reset a schedule item for my team (shown at once, sent through the queue). */
+  editPlan: (e: Omit<ScheduleEdit, "id" | "scope" | "by" | "at">) => Promise<void>;
 }
 
 const AppCtx = createContext<Ctx | null>(null);
@@ -43,7 +50,8 @@ export const useApp = () => useContext(AppCtx)!;
 export function AppProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [me, setMe] = useState<Member | null>(null);
-  const [seed, setSeed] = useState<Seed | null>(null);
+  const [seed, setSeed] = useState<Seed | null>(null); // as planned
+  const [mine, setMine] = useState<ScheduleEdit[]>([]); // my changes not yet seen back from the relay
   const [base, setBase] = useState<MapBase | null>(null);
   const [news, setNews] = useState<News | null>(null);
   const [sync, setSync] = useState<SyncState>({ waiting: 0, captures: 0, sent: 0, originals: 0 });
@@ -56,6 +64,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setMe(await getKv<Member | null>("me", null));
       setSeed(await getKv<Seed | null>("seed", null));
       setNews(await getKv<News | null>("news", null));
+      setMine(await getKv<ScheduleEdit[]>("myEdits", []));
       const saved = await getKv<Partial<Settings>>("settings", {});
       // Devices that switched sharing on before the consent step existed have already answered.
       setSettingsState({ ...defaultSettings, ...saved, shareAsked: saved.shareAsked ?? saved.share === true });
@@ -122,11 +131,48 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (e instanceof RelayError && e.code === "auth") setRelogin(true);
       throw e;
     });
-    const n: News = { now: r.now, notices: r.notices, locations: r.locations, checkins: r.checkins };
+    const n: News = { now: r.now, notices: r.notices, locations: r.locations, checkins: r.checkins, edits: r.edits ?? [] };
     // Colleagues' positions and SOS positions stay in memory only, never in the device database.
     await setKv("news", { ...n, locations: [], notices: n.notices.map(({ pos: _pos, ...rest }) => rest) });
     setNews(n);
+    // Changes the relay now has are no longer "mine": drop them from the local list.
+    const seen = new Set((n.edits ?? []).map((e) => e.id));
+    // A change no longer in the send queue that the relay does not have was refused: drop it too.
+    const queued = new Set((await db.outbox.toArray()).filter((o) => o.action === "plan.edit").map((o) => String(o.payload.id)));
+    const stored = await getKv<ScheduleEdit[]>("myEdits", []);
+    const refused = new Set(stored.filter((e) => !seen.has(e.id) && !queued.has(e.id) && Date.now() - e.at > 60_000).map((e) => e.id));
+    if (refused.size) toast("일정 변경을 우리 조에 보내지 못해 이 폰에서 뺐어요. 다시 고쳐 주세요.");
+    setMine((m) => {
+      const left = m.filter((e) => !seen.has(e.id) && !refused.has(e.id));
+      if (left.length !== m.length) void setKv("myEdits", left);
+      return left;
+    });
   }, []);
+
+  const editPlan = useCallback(
+    async (e: Omit<ScheduleEdit, "id" | "scope" | "by" | "at">) => {
+      if (!me) return;
+      const row: ScheduleEdit = { ...e, id: uid(), scope: me.team, by: me.id, at: Date.now() };
+      setMine((m) => {
+        const next = [...m, row];
+        void setKv("myEdits", next);
+        return next;
+      });
+      const { scope: _s, by: _b, at: _a, ...payload } = row;
+      await enqueue("plan.edit", payload, "일정 변경");
+    },
+    [me],
+  );
+
+  // Every screen sees the schedule with the team's changes applied.
+  const merged = useMemo(() => {
+    if (!seed || !me) return seed;
+    // My own changes not yet back from the relay come last, whatever this phone's clock says.
+    const relay = news?.edits ?? [];
+    const top = relay.reduce((t, e) => Math.max(t, e.at), 0);
+    const all = [...relay, ...mine.map((e, i) => ({ ...e, at: Math.max(e.at, top + 1 + i) }))];
+    return all.length ? { ...seed, schedule: applyEdits(seed.schedule, all, me.team, new Set(mine.map((e) => e.id))) } : seed;
+  }, [seed, me, news?.edits, mine]);
 
   const ackLocal = useCallback((id: string) => {
     setNews((n) => {
@@ -185,8 +231,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ ready, me, seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal }),
-    [ready, me, seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal],
+    () => ({ ready, me, seed: merged, planSeed: seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan }),
+    [ready, me, merged, seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan],
   );
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

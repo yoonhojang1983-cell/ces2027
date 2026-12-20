@@ -20,6 +20,7 @@ import { Settings } from "./screens/Settings";
 import { Sos } from "./screens/Sos";
 import { sendSentence, Summary } from "./screens/Summary";
 import { Plan, RouteMapFull } from "./screens/Plan";
+import { EditItem } from "./screens/EditItem";
 import { APP_NEWS, APP_VERSION } from "./version";
 
 export type Updates = ReturnType<typeof useUpdates>;
@@ -142,18 +143,18 @@ function useUpdates() {
   return { need, news, check, checking };
 }
 
-/** A header control: icon over a short label, on a glass tile that lights up when pressed. */
+/** A header control: a plain icon with a short label, no tile. On a wide screen the label sits beside it. */
 function HeadButton({ icon, label, onClick, badge = 0, aria }: { icon: string; label: string; onClick: () => void; badge?: number; aria?: string }) {
   return (
     <button
       onClick={onClick}
       aria-label={aria ?? label}
-      className="relative flex h-[52px] w-[52px] flex-col items-center justify-center rounded-[16px] bg-white/[0.07] text-white/90 ring-1 ring-white/[0.12] active:bg-white/[0.16]"
+      className="relative flex h-[48px] min-w-[44px] shrink-0 flex-col items-center justify-center gap-[3px] rounded-full px-1.5 text-white/85 hover:bg-white/[0.06] active:bg-white/[0.12] md:h-[40px] md:flex-row md:gap-1.5 md:px-3.5"
     >
-      <Icon name={icon} size={21} />
-      <span className="mt-[2px] text-[11px] font-semibold leading-none text-white/75">{label}</span>
+      <Icon name={icon} size={20} />
+      <span className="text-[11px] font-semibold leading-none text-white/70 md:text-[14px] md:text-white/85">{label}</span>
       {badge > 0 && (
-        <span className="num absolute -right-[5px] -top-[5px] flex h-[20px] min-w-[20px] items-center justify-center rounded-full bg-ember px-1 text-[12px] font-bold text-white ring-2 ring-night">{badge}</span>
+        <span className="num absolute right-0 top-0 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-ember px-1 text-[11px] font-bold text-white ring-2 ring-night md:right-1 md:top-0">{badge}</span>
       )}
     </button>
   );
@@ -264,13 +265,16 @@ function Shell() {
   return (
     <NavCtx.Provider value={nav}>
       <div className="flex min-h-dvh flex-col">
-        <header className="safe-top sticky top-0 z-30 bg-night text-white">
+        <header className="safe-top sticky top-0 z-30 bg-night/[0.97] text-white backdrop-blur-md">
           {/* Fixed pixel sizes: the bar must fit a 360px phone at every text size. */}
-          <div className="mx-auto flex max-w-5xl items-center gap-[6px] px-3 py-2">
-            <button onClick={() => setTab("home")} className="mr-auto flex h-[48px] flex-col items-start justify-center px-1 leading-none" aria-label="홈으로">
-              {/* Official CES logo, unmodified; the year and place sit on their own line, not locked up with it. */}
-              <img src={`${import.meta.env.BASE_URL}brand/ces-white.webp`} alt="CES" width={56} height={18} className="h-[18px] w-auto" />
-              <span className="num mt-[7px] whitespace-nowrap text-[12px] font-semibold tracking-wide text-sky">2027 · 1.6–1.9</span>
+          <div className="mx-auto flex h-[60px] max-w-5xl items-center gap-0.5 px-3">
+            <button onClick={() => setTab("home")} className="mr-auto flex h-[48px] min-w-0 flex-col items-start justify-center gap-[6px] px-1 leading-none md:flex-row md:items-center md:gap-3" aria-label="홈으로">
+              {/* Official CES logo, unmodified; the year and place sit apart from it, not locked up with it. */}
+              <img src={`${import.meta.env.BASE_URL}brand/ces-white.webp`} alt="CES" width={62} height={20} className="h-[18px] w-auto md:h-[20px]" />
+              <span className="hidden h-6 w-px bg-white/15 md:block" aria-hidden />
+              <span className="num whitespace-nowrap text-[12px] font-semibold tracking-wide text-sky md:text-[13px]">
+                2027 · 1.6–1.9<span className="hidden font-medium text-white/55 md:inline"> · Las Vegas</span>
+              </span>
             </button>
             <HeadButton icon="translate" label="통역" onClick={() => setOverlay({ kind: "interpret" })} />
             <HeadButton icon="message" label="공지" badge={unread} onClick={() => setOverlay({ kind: "notices" })} aria={unread ? `공지, 확인 안 한 공지 ${unread}개` : "공지"} />
@@ -280,11 +284,11 @@ function Shell() {
                 haptic("warn");
                 setOverlay({ kind: "sos" });
               }}
-              className="ml-[2px] flex h-[52px] w-[56px] flex-col items-center justify-center rounded-[16px] bg-gradient-to-b from-[#ef4a4f] to-[#b42318] text-white shadow-[0_8px_20px_-8px_rgba(239,74,79,0.9)] ring-1 ring-white/25"
+              className="ml-1 flex h-[44px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full bg-gradient-to-b from-[#ef4a4f] to-[#c42a1e] px-2.5 text-white md:px-3.5 shadow-[0_6px_16px_-6px_rgba(239,74,79,0.9)] ring-1 ring-white/25"
               aria-label="SOS 긴급 연락"
             >
-              <Icon name="sos" size={18} />
-              <span className="num mt-[2px] text-[12px] font-bold tracking-wider">SOS</span>
+              <Icon name="sos" size={17} />
+              <span className="num text-[13px] font-bold tracking-wider">SOS</span>
             </button>
           </div>
           {(sync.captures > 0 || sync.waiting > 0 || !online) && (
@@ -310,7 +314,7 @@ function Shell() {
           </button>
         </main>
 
-        <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-ink/10 bg-white/95 backdrop-blur" aria-label="주 메뉴">
+        <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 bg-white/90 shadow-[0_-1px_0_rgba(11,27,51,0.08),0_-12px_30px_-18px_rgba(10,30,60,0.35)] backdrop-blur-xl" aria-label="주 메뉴">
           <ul className="mx-auto m-0 grid max-w-5xl list-none grid-cols-5 p-0">
             {TABS.map((t) =>
               t.id === "record" ? (
@@ -328,11 +332,13 @@ function Shell() {
                 <li key={t.id}>
                   <button
                     onClick={() => setTab(t.id)}
-                    className={`flex min-h-[64px] w-full flex-col items-center justify-center gap-0.5 font-bold ${tab === t.id ? "text-night" : "text-muted/70"}`}
+                    className={`press-flat flex min-h-[64px] w-full flex-col items-center justify-center gap-1 font-bold ${tab === t.id ? "text-night" : "text-muted/65"}`}
                     aria-current={tab === t.id ? "page" : undefined}
                   >
-                    <Icon name={t.icon} size={24} />
-                    <span className="text-[15px]">{t.label}</span>
+                    <span className={`flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-200 ${tab === t.id ? "bg-night/[0.08]" : ""}`}>
+                      <Icon name={t.icon} size={23} />
+                    </span>
+                    <span className="text-[14px] leading-none">{t.label}</span>
                   </button>
                 </li>
               ),
@@ -350,6 +356,7 @@ function Shell() {
       {overlay?.kind === "mates" && <MatesSheet onClose={close} focus={overlay.focus} />}
       {overlay?.kind === "amenities" && <Amenities onClose={close} at={overlay.at} />}
       {overlay?.kind === "routeMap" && <RouteMapFull date={overlay.date} onClose={close} />}
+      {overlay?.kind === "editItem" && <EditItem id={overlay.id} date={overlay.date} onClose={close} />}
     </NavCtx.Provider>
   );
 }

@@ -53,7 +53,11 @@ export function useDay() {
     localStorage.setItem(MODE_KEY, JSON.stringify(c));
     setChoice(c);
   };
-  return { view, clock, mode, auto, setMode };
+  const autoAgain = () => {
+    localStorage.removeItem(MODE_KEY);
+    setChoice(null);
+  };
+  return { view, clock, mode, auto, setMode, autoAgain, chosen: mode !== auto || !!(choice && view && choice.date === view.date && choice.real === real) };
 }
 
 /** Which stop of the day a place text belongs to; LVCC and its halls count as one place. */

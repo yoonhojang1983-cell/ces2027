@@ -118,6 +118,12 @@ export async function flush(): Promise<void> {
         await call(o.action, { ...o.payload, key: o.key });
         await db.outbox.delete(o.key);
       } catch (e) {
+        // Refused for good (bad data, not allowed): sending it again would never work.
+        if (e instanceof RelayError && (e.code === "bad_request" || e.code === "forbidden")) {
+          await db.outbox.delete(o.key);
+          emit();
+          continue;
+        }
         await db.outbox.update(o.key, { tries: o.tries + 1 });
         if (e instanceof RelayError && (e.code === "offline" || e.code === "auth" || e.code === "no_relay")) return;
       }

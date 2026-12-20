@@ -136,13 +136,19 @@ export function Amenities({ onClose, at }: { onClose: () => void; at?: StopKey }
                   </span>
                   {r[6] && <span className="block truncate text-[0.8rem] text-muted">영업 {r[6]}</span>}
                 </span>
+                {/* Google's search at the place itself (a name alone may find a branch in another city): live star
+                    rating, reviews, photos, hours and the way there (free, no key). */}
                 <a
-                  href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${r[1]} ${r[7]},${r[8]}`)}`}
+                  href={Number.isFinite(Number(r[7])) && Number.isFinite(Number(r[8])) ? `https://www.google.com/maps/search/${encodeURIComponent(r[1].replace(/\//g, " "))}/@${r[7]},${r[8]},18z` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${r[1]} Las Vegas`)}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[2.9rem] shrink-0 items-center gap-1 rounded-2xl px-3 font-bold text-navy no-underline ring-1 ring-navy/25"
+                  aria-label={`${r[1]} Google 별점·리뷰와 길찾기`}
+                  className="btn-secondary inline-flex min-h-[3rem] shrink-0 flex-col items-center justify-center gap-0.5 rounded-2xl px-3 text-[0.8rem] font-bold leading-none no-underline"
                 >
-                  <Icon name="pin" size={18} /> 지도
+                  <span className="flex items-center gap-1 text-[0.95rem] text-[#b7791f]">
+                    <Icon name="star" size={16} /> 별점
+                  </span>
+                  <span className="text-navy/70">리뷰·길</span>
                 </a>
               </li>
             );
@@ -150,7 +156,7 @@ export function Amenities({ onClose, at }: { onClose: () => void; at?: StopKey }
         </ul>
       )}
       <p className="m-0 text-[0.8rem] text-muted">
-        © OpenStreetMap contributors (ODbL). 음식 종류와 대표 메뉴는 공개 지도 정보와 가게 이름으로 정리한 것이라 실제와 다를 수 있어요. 행사 기간에는 영업시간이 바뀌기도 하니 가기 전에 [지도]에서 확인해 주세요.
+        © OpenStreetMap contributors (ODbL). 음식 종류와 대표 메뉴는 공개 지도 정보와 가게 이름으로 정리한 것이라 실제와 다를 수 있어요. [별점]을 누르면 Google 지도에서 지금의 별점·리뷰·영업시간과 길을 볼 수 있어요. 행사 기간에는 영업시간이 바뀌기도 하니 가기 전에 확인해 주세요.
       </p>
     </Sheet>
   );
