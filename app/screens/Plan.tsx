@@ -13,10 +13,10 @@ import { dow, hhmm, toMinutes } from "../lib/time";
 import type { ScheduleItem } from "../lib/types";
 import { MapView } from "./MapView";
 
-const VIEWS: [PlanView, string][] = [
-  ["route", "동선"],
-  ["google", "Google 지도"],
-  ["booth", "전시장 평면도"],
+const VIEWS: [PlanView, string, string][] = [
+  ["route", "동선", "route"],
+  ["google", "Google 지도", "map"],
+  ["booth", "평면도", "floor"],
 ];
 
 interface Group {
@@ -48,11 +48,6 @@ export function Plan() {
   const [date, setDate] = useState<string | null>(null);
   const d = date ?? focus?.date ?? dates[0];
   const isToday = !!focus && !focus.preview && d === focus.date;
-  const chips = useMemo(() => new Map<string, HTMLButtonElement>(), []);
-  // Braces matter: newer browsers return a promise from scrollIntoView, and an effect must not.
-  useEffect(() => {
-    void chips.get(d)?.scrollIntoView({ block: "nearest", inline: "center" });
-  }, [d, chips]);
 
   const day = useMemo(() => {
     if (!seed || !me || !d) return null;
@@ -64,38 +59,70 @@ export function Plan() {
 
   if (!seed || !me || !day) return <p className="m-0 rounded-[22px] bg-white p-5">일정을 받는 중이에요.</p>;
   const view = nav.planView;
+  const dayIdx = dates.indexOf(d);
+  const viewIdx = VIEWS.findIndex(([k]) => k === view);
   const nowItem = isToday ? day.items.find((s) => toMinutes(s.start) <= clock.minutes && clock.minutes < endOf(s)) : undefined;
   const nextIdx = isToday ? Math.max(0, stopIndexFor(day.stops, ((x) => (x ? textOf(x) : undefined))(nowItem ?? day.items.find((s) => toMinutes(s.start) > clock.minutes)), day.stops.length - 1)) : undefined;
 
   return (
     <div className="-mx-3 -mt-4 flex flex-col">
-      <div className="bg-night px-3 pb-3 pt-3 text-white">
-        <ol className="scroll-x m-0 flex list-none gap-2 overflow-x-auto p-0" aria-label="날짜">
+      <div className="flex flex-col gap-2 bg-night px-3 pb-2.5 pt-2 text-white md:flex-row md:items-center md:justify-between md:gap-6 md:px-4 md:py-3">
+        {/* Days: one slim segmented track; the white tab slides to the chosen day. */}
+        <div className="relative grid rounded-[14px] bg-white/[0.07] p-[3px] ring-1 ring-inset ring-white/10 md:w-[24rem]" style={{ gridTemplateColumns: `repeat(${dates.length}, minmax(0, 1fr))` }} role="group" aria-label="날짜">
+          {dayIdx >= 0 && (
+            <span
+              aria-hidden
+              className="seg-thumb pointer-events-none absolute bottom-[3px] top-[3px] rounded-[11px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.25),0_4px_12px_rgba(0,0,0,0.18)]"
+              style={{ left: 3, width: `calc((100% - 6px) / ${dates.length})`, transform: `translateX(${dayIdx * 100}%)` }}
+            />
+          )}
           {dates.map((x) => {
             const on = x === d;
+            const today = !!focus && !focus.preview && x === focus.date;
             return (
-              <li key={x}>
-                <button
-                  ref={(el) => {
-                    if (el) chips.set(x, el);
-                  }}
-                  onClick={() => setDate(x)}
-                  aria-current={on ? "date" : undefined}
-                  className={`flex h-[4.2rem] w-[4.1rem] flex-col items-center justify-center rounded-2xl ${on ? "bg-white text-night" : "bg-white/8 text-white ring-1 ring-white/15"}`}
-                >
-                  <span className="num text-[1.45rem] font-semibold leading-none">{x.split("/")[1]}</span>
-                  <span className={`text-[0.85rem] ${on ? "text-night/70" : "text-white/65"}`}>
-                    {dow(x)}
-                    {focus && !focus.preview && x === focus.date ? " · 오늘" : ""}
-                  </span>
-                </button>
-              </li>
+              <button
+                key={x}
+                type="button"
+                aria-pressed={on}
+                aria-label={`${x.split("/")[0]}월 ${x.split("/")[1]}일 ${dow(x)}요일${today ? ", 오늘" : ""}`}
+                onClick={() => setDate(x)}
+                className={`press-flat relative z-[1] flex min-h-11 items-center justify-center gap-1 rounded-[11px] transition-colors duration-200 motion-reduce:transition-none ${on ? "text-night" : "text-white/80"}`}
+              >
+                <span className="num text-[1.15rem] font-bold leading-none tracking-[-0.02em]">{x.split("/")[1]}</span>
+                <span className={`text-[0.82rem] font-semibold leading-none ${on ? "text-night/70" : "text-white/65"}`}>{dow(x)}</span>
+                {today && <i aria-hidden className={`absolute right-2 top-2 h-2 w-2 rounded-full bg-ember ${on ? "" : "shadow-[0_0_0_3px_rgba(255,122,47,0.25)]"}`} />}
+              </button>
             );
           })}
-        </ol>
-        <div className="mt-3 grid grid-cols-3 rounded-2xl bg-white/10 p-1" role="tablist" aria-label="보는 방식">
-          {VIEWS.map(([k, label]) => (
-            <button key={k} role="tab" aria-selected={view === k} onClick={() => nav.setPlanView(k)} className={`min-h-[2.9rem] rounded-xl text-[0.95rem] font-bold ${view === k ? "bg-white text-night" : "text-white/80"}`}>
+        </div>
+        {/* How to look at the day: quiet text tabs with icons, a soft pill behind the chosen one. */}
+        <div className="relative grid grid-cols-3 md:w-[27rem]" role="tablist" aria-label="보는 방식">
+          {viewIdx >= 0 && (
+            <span
+              aria-hidden
+              className="seg-thumb pointer-events-none absolute inset-y-1 left-0 w-1/3 rounded-full bg-white/[0.14] ring-1 ring-inset ring-white/40"
+              style={{ transform: `translateX(${viewIdx * 100}%)` }}
+            />
+          )}
+          {VIEWS.map(([k, label, icon], i) => (
+            <button
+              key={k}
+              type="button"
+              role="tab"
+              aria-selected={view === k}
+              tabIndex={view === k ? 0 : -1}
+              onClick={() => nav.setPlanView(k)}
+              onKeyDown={(e) => {
+                const to = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? VIEWS.length - 1 : null;
+                if (to === null) return;
+                e.preventDefault();
+                const n = (to + VIEWS.length) % VIEWS.length;
+                nav.setPlanView(VIEWS[n][0]);
+                ((e.currentTarget.parentElement?.querySelectorAll("[role=tab]")[n]) as HTMLElement | undefined)?.focus();
+              }}
+              className={`press-flat relative z-[1] flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-1 text-[0.9rem] font-semibold transition-colors duration-200 motion-reduce:transition-none ${view === k ? "text-white" : "text-white/70"}`}
+            >
+              <Icon name={icon} size={16} className={view === k ? "text-sky" : ""} />
               {label}
             </button>
           ))}

@@ -82,3 +82,7 @@ body { background: linear-gradient(180deg, #f1f4f9 0%, #e9eef5 100%) fixed; }
 }
 h1, h2, h3 { letter-spacing: -0.015em; }
 html.contrast .card, html.contrast .card-edge { box-shadow: 0 0 0 2px #3a4556; }
+
+/* Sliding thumb of a segmented control. */
+.seg-thumb { transition: transform 0.26s cubic-bezier(0.32, 0.72, 0, 1); }
+@media (prefers-reduced-motion: reduce) { .seg-thumb { transition: none; } }

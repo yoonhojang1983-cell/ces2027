@@ -4,6 +4,7 @@ const P: Record<string, string> = {
   home: "M4 11 12 4l8 7M6 9.5V20h4.5v-5h3v5H18V9.5",
   route: "M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 17h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7",
   today: "M4 6h16M4 6v13a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V6M4 6l1-2h14l1 2M8 11h4M8 15h8",
+  floor: "M4 4h16v16H4z M4 11h7 M11 4v11 M15 11h5 M15 11v9",
   map: "M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14",
   plus: "M12 5v14M5 12h14",
   company: "M4 20V8l6-4v16M10 20h10V10l-10-2M14 13h2M14 16h2M6 11h1M6 14h1",
