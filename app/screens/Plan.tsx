@@ -130,7 +130,7 @@ export function Plan() {
       </div>
 
       {view === "route" && base && (
-        <CityMap base={base} stops={mapStops} next={nextIdx} done={nextIdx} interactive className="h-[46dvh] min-h-[300px]" inset={{ top: 16, right: 68, bottom: 28, left: 16 }} label={`${d} ${me.team}조 동선 지도`} />
+        <CityMap base={base} stops={mapStops} next={nextIdx} done={nextIdx} interactive onExpand={() => nav.open({ kind: "routeMap", date: d })} className="h-[46dvh] min-h-[300px]" inset={{ top: 16, right: 68, bottom: 28, left: 16 }} label={`${d} ${me.team}조 동선 지도. 누르면 크게 열려요.`} />
       )}
 
       {view === "google" && <GoogleDay mid={seed.mymaps} stops={day.stops} title={`${d} ${me.team}조 동선`} />}
@@ -626,5 +626,78 @@ function DayBar({ items, groups, date, now, onPick }: { items: ScheduleItem[]; g
         ))}
       </ul>
     </section>
+  );
+}
+
+/**
+ * The day's route map over the whole screen: opened by tapping the map or its expand button,
+ * closed with 닫기, the back key or Escape. Pinch, drag and the +/− buttons work as on the small map.
+ */
+export function RouteMapFull({ date, onClose }: { date: string; onClose: () => void }) {
+  const { seed, me, base } = useApp();
+  const clock = useClock();
+  const head = useRef<HTMLHeadingElement>(null);
+  const shell = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  // Once, on opening: focus the title, shut the page behind (inert, no scroll), and on closing
+  // give focus back to where it was (the map or its 크게 button).
+  useEffect(() => {
+    const back = document.activeElement as HTMLElement | null;
+    head.current?.focus();
+    const me = shell.current;
+    const others = me?.parentElement ? [...me.parentElement.children].filter((c): c is HTMLElement => c !== me && c instanceof HTMLElement && !c.inert) : [];
+    others.forEach((c) => (c.inert = true));
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const k = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current();
+    window.addEventListener("keydown", k);
+    return () => {
+      window.removeEventListener("keydown", k);
+      others.forEach((c) => (c.inert = false));
+      document.body.style.overflow = overflow;
+      back?.focus?.();
+    };
+  }, []);
+  const day = useMemo(() => {
+    if (!seed || !me) return null;
+    const items = daySchedule(seed, me.team, date);
+    return { items, stops: dayStops(seed, items) };
+  }, [seed, me, date]);
+  const stops = useMemo(() => (base && seed && day ? placeStops(base, seed, day.stops) : []), [base, seed, day]);
+  if (!seed || !me || !base || !day) return null;
+  const focus = focusDate(seed, clock.date, clock.year);
+  const isToday = !!focus && !focus.preview && date === focus.date;
+  const nowItem = isToday ? day.items.find((s) => toMinutes(s.start) <= clock.minutes && clock.minutes < endOf(s)) : undefined;
+  const ahead = nowItem ?? (isToday ? day.items.find((s) => toMinutes(s.start) > clock.minutes) : undefined);
+  const nextIdx = isToday ? Math.max(0, stopIndexFor(day.stops, ahead ? textOf(ahead) : undefined, day.stops.length - 1)) : undefined;
+  const walkCount = new Set(stops.map((s) => s.key)).size;
+  const finePointer = typeof matchMedia !== "undefined" && matchMedia("(pointer: fine)").matches;
+  return (
+    <div ref={shell} className="map-full fixed inset-0 z-40 flex flex-col bg-night text-white" role="dialog" aria-modal="true" aria-label={`${date} 동선 지도`}>
+      <header className="safe-top flex items-center justify-between gap-3 px-4 py-2">
+        <div className="min-w-0">
+          <h1 ref={head} tabIndex={-1} className="m-0 text-[1.15rem] font-bold outline-none">
+            {date} ({dow(date)}) {me.team}조 동선
+          </h1>
+          <p className="m-0 text-[0.85rem] text-white/65">
+            장소 <span className="num">{walkCount}</span>개 · {finePointer ? "끌어서 이동, 휠로 확대" : "두 손가락으로 확대·이동"}
+          </p>
+        </div>
+        <button type="button" onClick={onClose} className="min-h-12 shrink-0 rounded-full bg-white/10 px-5 text-base font-bold text-white ring-1 ring-inset ring-white/25">
+          닫기
+        </button>
+      </header>
+      <CityMap
+        base={base}
+        stops={stops}
+        next={nextIdx}
+        done={nextIdx}
+        interactive
+        className="safe-bottom min-h-0 flex-1"
+        inset={{ top: 24, right: 76, bottom: 36, left: 24 }}
+        label={`${date} ${me.team}조 동선 지도, 전체 화면`}
+      />
+    </div>
   );
 }

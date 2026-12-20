@@ -1,6 +1,7 @@
 // The night-blue city map: the day's route as one lit ribbon, numbered stops, teammates.
 // Drawn from the app's own OSM extract (no tiles, works offline).
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPE, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE, type ReactNode } from "react";
+import { Icon } from "./Icon";
 import { fitBox, legOf, legPath, legText, midOf, type MapStop, type XY } from "../lib/geo";
 import { walking, type StopKey } from "../lib/route";
 import { useApp } from "../lib/store";
@@ -32,6 +33,7 @@ export function CityMap({
   children,
   inset,
   focusId,
+  onExpand,
 }: {
   base: MapBase;
   stops: MapStop[];
@@ -46,13 +48,16 @@ export function CityMap({
   inset?: { top?: number; right?: number; bottom?: number; left?: number };
   /** A mate to centre and enlarge (about 600 m across), shown only inside the app. */
   focusId?: string;
+  /** When given, a tap on the map (not a drag) and the expand button open a full-screen view. */
+  onExpand?: () => void;
 }) {
   // The frame follows the box's shape, so the route fills a wide desk screen and a tall phone alike.
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 400, h: 320 });
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
+    if (el.clientWidth && el.clientHeight) setSize({ w: el.clientWidth, h: el.clientHeight });
     const ro = new ResizeObserver(() => {
       if (el.clientWidth && el.clientHeight) setSize({ w: el.clientWidth, h: el.clientHeight });
     });
@@ -86,14 +91,39 @@ export function CityMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pointsKey, size.w, size.h, insetKey]);
   const [view, setView] = useState<View>(frame);
+  const anim = useRef(0);
+  // Where a running glide is heading, so quick repeated taps add up from there, not from mid-way.
+  const goal = useRef<View | null>(null);
+  const stopGlide = () => {
+    cancelAnimationFrame(anim.current);
+    goal.current = null;
+  };
   // Once someone pans or zooms, new positions no longer re-frame the map; "처음" hands control back.
   const touched = useRef(false);
   useEffect(() => {
-    if (!touched.current) setView(frame);
+    if (!touched.current) {
+      stopGlide();
+      setView(frame);
+    }
   }, [frame]);
+  // A box that changes size (window resized, phone turned) keeps a moved map's centre and scale.
+  const lastSize = useRef(size);
+  useEffect(() => {
+    const was = lastSize.current;
+    lastSize.current = size;
+    if (!touched.current || (was.w === size.w && was.h === size.h)) return;
+    stopGlide();
+    setView((v) => {
+      const k = v.w / Math.max(1, was.w);
+      const w = size.w * k;
+      const h = size.h * k;
+      return { x: v.x + v.w / 2 - w / 2, y: v.y + v.h / 2 - h / 2, w, h };
+    });
+  }, [size]);
   // A different day (another set of stops) starts from its own whole view again.
   useEffect(() => {
     touched.current = false;
+    stopGlide();
     setView(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stopsKey]);
@@ -103,6 +133,7 @@ export function CityMap({
   const focusOn = focusMate ? focusMate.id : "";
   const hadFocus = useRef("");
   useEffect(() => {
+    stopGlide();
     if (focusMate) {
       touched.current = true;
       const w = 600;
@@ -114,17 +145,70 @@ export function CityMap({
     }
     hadFocus.current = focusOn;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusOn, size.w > 0]);
+  }, [focusOn, size.w, size.h]);
+  // Two maps can be on screen at once (the full-screen one over the small one): ids must not collide.
+  const uid = useId().replace(/:/g, "");
   const reduceMotion = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const svgRef = useRef<SVGSVGElement>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{ v: View; x: number; y: number; dist: number } | null>(null);
 
-  const scaled = (v: View, k: number): View => {
-    const w = Math.min(6000, Math.max(250, v.w * k));
+  // Zoom limits follow the box: in to about 250 m across, out to a little past the whole day.
+  // (A fixed 6 km cap made "−" zoom in on a wide desk screen, whose whole view is wider than that.)
+  const maxW = Math.max(1500, frame.w * 1.8);
+  const scaled = (v: View, k: number, fx = 0.5, fy = 0.5): View => {
+    const w = Math.min(maxW, Math.max(250, v.w * k));
     const r = w / v.w;
-    return { x: v.x + (v.w * (1 - r)) / 2, y: v.y + (v.h * (1 - r)) / 2, w, h: v.h * r };
+    return { x: v.x + v.w * (1 - r) * fx, y: v.y + v.h * (1 - r) * fy, w, h: v.h * r };
   };
+  // Buttons glide to the new view (about a quarter second) instead of jumping.
+  const viewNow = useRef(view);
+  viewNow.current = view;
+  const aim = () => goal.current ?? viewNow.current;
+  const glide = (to: View) => {
+    stopGlide();
+    const from = viewNow.current;
+    if (reduceMotion) return setView(to);
+    goal.current = to;
+    const t0 = performance.now();
+    const step = (t: number) => {
+      const p = Math.min(1, Math.max(0, (t - t0) / 240));
+      const e = 1 - Math.pow(1 - p, 3);
+      setView({ x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, w: from.w + (to.w - from.w) * e, h: from.h + (to.h - from.h) * e });
+      if (p < 1) anim.current = requestAnimationFrame(step);
+      else goal.current = null;
+    };
+    anim.current = requestAnimationFrame(step);
+    // If frames are held back (a busy or hidden page), still land on the target.
+    setTimeout(() => {
+      if (goal.current === to) {
+        stopGlide();
+        setView(to);
+      }
+    }, 400);
+  };
+  useEffect(() => () => cancelAnimationFrame(anim.current), []);
+  // A tap (no drag, short) opens the full-screen view when the caller offers one.
+  const tap = useRef<{ x: number; y: number; t: number; moved: boolean } | null>(null);
+  // The wheel zooms around the pointer and does not scroll the page (needs a non-passive listener).
+  useEffect(() => {
+    const el = svgRef.current;
+    if (!el || !interactive) return;
+    const onWheel = (e: WheelEvent) => {
+      // A map inside a scrolling page zooms only with Ctrl (or ⌘) held, so the wheel still scrolls the page.
+      if (onExpand && !e.ctrlKey && !e.metaKey) return;
+      const r = el.getBoundingClientRect();
+      if (!e.deltaY || !r.width || !r.height) return;
+      e.preventDefault();
+      stopGlide();
+      touched.current = true;
+      const k = Math.exp(Math.max(-0.5, Math.min(0.5, e.deltaY * 0.0025)));
+      setView((v) => scaled(v, k, (e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [interactive, maxW, !!onExpand]);
   const start = (v: View) => {
     const ps = [...pointers.current.values()];
     gesture.current = {
@@ -136,42 +220,68 @@ export function CityMap({
   };
   const release = (id: number) => {
     pointers.current.delete(id);
-    if (pointers.current.size) start(view);
+    if (pointers.current.size) start(viewNow.current);
     else gesture.current = null;
   };
   const handlers = interactive
     ? {
         onPointerDown: (e: RPE<SVGSVGElement>) => {
-          (e.target as Element).setPointerCapture?.(e.pointerId);
+          if (e.pointerType === "mouse" && e.button !== 0) return;
+          stopGlide();
+          e.currentTarget.setPointerCapture?.(e.pointerId);
           pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
-          start(view);
+          tap.current = pointers.current.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now(), moved: false } : null;
+          start(viewNow.current);
         },
         onPointerMove: (e: RPE<SVGSVGElement>) => {
           const g = gesture.current;
           const el = svgRef.current;
           if (!g || !el || !pointers.current.has(e.pointerId)) return;
           pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          // Until a finger travels 8 px it may still be a tap: the map stays still, so a tap never also drags.
+          if (tap.current) {
+            if (Math.hypot(e.clientX - tap.current.x, e.clientY - tap.current.y) <= 8) return;
+            tap.current.moved = true;
+          }
           const ps = [...pointers.current.values()];
           if (ps.length > 1 && g.dist > 0) {
+            // Pinch: the spot between the fingers stays under them, and moving both fingers pans.
             const d = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
+            if (!(d > 0)) return;
+            const r = el.getBoundingClientRect();
+            const mx = (ps[0].x + ps[1].x) / 2;
+            const my = (ps[0].y + ps[1].y) / 2;
+            const z = scaled(g.v, g.dist / d, (g.x - r.left) / r.width, (g.y - r.top) / r.height);
+            const k = z.w / r.width;
             touched.current = true;
-            if (d > 0) setView(scaled(g.v, g.dist / d));
+            setView({ ...z, x: z.x - (mx - g.x) * k, y: z.y - (my - g.y) * k });
             return;
           }
           const k = g.v.w / el.clientWidth;
           touched.current = true;
           setView({ ...g.v, x: g.v.x - (e.clientX - g.x) * k, y: g.v.y - (e.clientY - g.y) * k });
         },
-        onPointerUp: (e: RPE<SVGSVGElement>) => release(e.pointerId),
-        onPointerCancel: (e: RPE<SVGSVGElement>) => release(e.pointerId),
-        onWheel: (e: React.WheelEvent) => {
-          touched.current = true;
-          setView((v) => scaled(v, e.deltaY > 0 ? 1.2 : 1 / 1.2));
+        onPointerUp: (e: RPE<SVGSVGElement>) => {
+          const t = tap.current;
+          release(e.pointerId);
+          tap.current = null;
+          if (onExpand && t && !t.moved && performance.now() - t.t < 350) onExpand();
+        },
+        onPointerCancel: (e: RPE<SVGSVGElement>) => {
+          tap.current = null;
+          release(e.pointerId);
+        },
+        onLostPointerCapture: (e: RPE<SVGSVGElement>) => {
+          if (!pointers.current.has(e.pointerId)) return;
+          tap.current = null;
+          release(e.pointerId);
         },
       }
     : {};
 
-  const u = view.w / 100; // one unit = 1 % of the visible width, so marks keep their size
+  // One unit is about 3.75 screen pixels whatever the box size, so labels and dots look the same on a
+  // phone and on a wide desk screen (tied to the view width alone, they grew huge on a wide screen).
+  const u = (view.w / Math.max(1, size.w)) * (size.w < 640 ? 4.1 : 5.2);
   const nextIdx = next ?? -1;
   const doneIdx = done ?? 0;
 
@@ -187,11 +297,11 @@ export function CityMap({
         {...handlers}
       >
         <defs>
-          <linearGradient id="ribbon" x1="0" x2="1" y1="0" y2="0">
+          <linearGradient id={`ribbon${uid}`} x1="0" x2="1" y1="0" y2="0">
             <stop offset="0" stopColor="#7fd3f6" />
             <stop offset="1" stopColor="#ff7a2f" />
           </linearGradient>
-          <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+          <filter id={`glow${uid}`} x="-50%" y="-50%" width="200%" height="200%">
             <feGaussianBlur stdDeviation={u * 0.9} />
           </filter>
         </defs>
@@ -213,11 +323,11 @@ export function CityMap({
           const dots = l.walk ? `0 ${u * 1.25}` : undefined;
           return (
             <g key={`leg${i}`}>
-              {!past && <path d={l.d} fill="none" stroke="url(#ribbon)" strokeWidth={u * 1.6} strokeLinecap="round" strokeLinejoin="round" opacity={0.5} filter="url(#glow)" />}
+              {!past && <path d={l.d} fill="none" stroke={`url(#ribbon${uid})`} strokeWidth={u * 1.6} strokeLinecap="round" strokeLinejoin="round" opacity={0.5} filter={`url(#glow${uid})`} />}
               <path
                 d={l.d}
                 fill="none"
-                stroke={past ? "#3c5f8f" : "url(#ribbon)"}
+                stroke={past ? "#3c5f8f" : `url(#ribbon${uid})`}
                 strokeWidth={u * (l.walk ? 0.95 : past ? 0.45 : 0.7)}
                 strokeLinecap="round"
                 strokeLinejoin="round"
@@ -250,7 +360,7 @@ export function CityMap({
         {/* How each leg is made: "셔틀 4.0km", "도보 7분". */}
         {legs.map((l, i) => {
           if (i + 1 <= doneIdx && !interactive) return null;
-          const fs = u * 2.1;
+          const fs = u * 2.4;
           const w = l.text.length * fs * 0.62 + u * 2.4;
           return (
             <g key={`lt${i}`} transform={`translate(${l.mid[0]} ${l.mid[1]})`} opacity={i + 1 <= doneIdx ? 0.55 : 1}>
@@ -287,16 +397,24 @@ export function CityMap({
         })}
       </svg>
       {interactive && (
-        <div className="absolute right-3 top-3 flex flex-col overflow-hidden rounded-2xl bg-white/95 shadow-lg">
-          <button onClick={() => ((touched.current = true), setView((v) => scaled(v, 1 / 1.5)))} className="h-12 w-12 text-[1.5rem] font-bold text-night" aria-label="확대">
-            +
-          </button>
-          <button onClick={() => ((touched.current = true), setView((v) => scaled(v, 1.5)))} className="h-12 w-12 border-t border-line text-[1.5rem] font-bold text-night" aria-label="축소">
-            −
-          </button>
-          <button onClick={() => ((touched.current = false), setView(frame))} className="h-12 w-12 border-t border-line text-[0.8rem] font-bold text-night" aria-label="처음 크기로">
-            처음
-          </button>
+        <div className="absolute right-3 top-3 flex flex-col gap-2">
+          {onExpand && (
+            <button type="button" onClick={onExpand} className="flex h-14 w-12 flex-col items-center justify-center gap-0.5 rounded-2xl bg-white/95 text-night shadow-lg" aria-label="지도 크게 보기">
+              <Icon name="expand" size={20} />
+              <span className="text-[0.68rem] font-bold leading-none">크게</span>
+            </button>
+          )}
+          <div className="flex flex-col overflow-hidden rounded-2xl bg-white/95 shadow-lg">
+            <button type="button" disabled={view.w <= 251} onClick={() => ((touched.current = true), glide(scaled(aim(), 1 / 1.6)))} className="h-12 w-12 text-[1.5rem] font-bold text-night disabled:text-night/30" aria-label="확대">
+              +
+            </button>
+            <button type="button" disabled={view.w >= maxW - 1} onClick={() => ((touched.current = true), glide(scaled(aim(), 1.6)))} className="h-12 w-12 border-t border-line text-[1.5rem] font-bold text-night disabled:text-night/30" aria-label="축소">
+              −
+            </button>
+            <button type="button" onClick={() => ((touched.current = false), glide(frame))} className="h-12 w-12 border-t border-line text-[0.8rem] font-bold text-night" aria-label="처음 크기로">
+              처음
+            </button>
+          </div>
         </div>
       )}
       <p className="pointer-events-none absolute bottom-1 right-2 m-0 text-[0.62rem] text-white/45">© OpenStreetMap contributors (ODbL)</p>

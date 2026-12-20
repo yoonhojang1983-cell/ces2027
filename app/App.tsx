@@ -19,7 +19,7 @@ import { Record } from "./screens/Record";
 import { Settings } from "./screens/Settings";
 import { Sos } from "./screens/Sos";
 import { sendSentence, Summary } from "./screens/Summary";
-import { Plan } from "./screens/Plan";
+import { Plan, RouteMapFull } from "./screens/Plan";
 import { APP_NEWS, APP_VERSION } from "./version";
 
 export type Updates = ReturnType<typeof useUpdates>;
@@ -349,6 +349,7 @@ function Shell() {
       {overlay?.kind === "company" && <CompanySheet id={overlay.id} onClose={close} />}
       {overlay?.kind === "mates" && <MatesSheet onClose={close} focus={overlay.focus} />}
       {overlay?.kind === "amenities" && <Amenities onClose={close} at={overlay.at} />}
+      {overlay?.kind === "routeMap" && <RouteMapFull date={overlay.date} onClose={close} />}
     </NavCtx.Provider>
   );
 }
