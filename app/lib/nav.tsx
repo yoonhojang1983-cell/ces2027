@@ -10,7 +10,7 @@ export type Overlay =
   | { kind: "sos" }
   | { kind: "settings" }
   | { kind: "company"; id: string }
-  | { kind: "mates" }
+  | { kind: "mates"; focus?: string }
   | { kind: "amenities"; at?: import("./route").StopKey }
   | null;
 

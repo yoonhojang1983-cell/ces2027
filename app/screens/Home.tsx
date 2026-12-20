@@ -1,17 +1,17 @@
 // Home: the day at a glance. Field mode puts the city map, the route and the next stop first;
 // review mode (after the day's last item) turns to what was recorded and what is left to send.
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CityMap, type Mate } from "../components/CityMap";
 import { Icon } from "../components/Icon";
 import { Button, Pill, Sheet, toast } from "../components/ui";
-import { art, endOf, stopIndexFor, useDay, VENUE_ART, type Mode, useClock } from "../lib/day";
+import { art, endOf, stopIndexFor, useDay, VENUE_ART, venueLogo, type Mode, useClock } from "../lib/day";
 import { db } from "../lib/db";
 import { getKv, setKv } from "../lib/db";
 import { memberXY, placeStops } from "../lib/geo";
 import { useLiveQuery } from "../lib/live";
 import { ago } from "../lib/location";
 import { useNav } from "../lib/nav";
-import { boothOf, companyForItem, daySchedule, googleWalkUrl, tripDates } from "../lib/plan";
+import { boothOf, companyForItem, daySchedule, tripDates } from "../lib/plan";
 import { googleGoUrl, stopOfText, textOf, walking } from "../lib/route";
 import { useApp } from "../lib/store";
 import { enqueue } from "../lib/sync";
@@ -42,6 +42,7 @@ function matesOf(news: News | null, seed: Seed | null, base: MapBase | null, me:
   const mates: Mate[] = list.map((l) => ({
     id: l.id,
     label: l.me ? "나" : l.name.length >= 3 ? l.name.slice(1, 3) : l.name,
+    name: l.me ? "나" : l.name,
     team: l.team as "A" | "B",
     xy: memberXY(base, { ...l, hall: "" }),
     stale: now - l.at > 10 * 60_000,
@@ -51,6 +52,17 @@ function matesOf(news: News | null, seed: Seed | null, base: MapBase | null, me:
   // Me first, then my own team, then the others; newest first within each.
   const mine = (t: string) => Number(t === me?.team);
   return { mates, list: list.sort((a, b) => Number(b.me) - Number(a.me) || mine(b.team) - mine(a.team) || b.at - a.at) };
+}
+
+/** Straight-line distance (rounded to 10 m) and an 8-way compass direction from a to b. */
+function apart(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const k = Math.PI / 180;
+  const dy = (b.lat - a.lat) * 111_320;
+  const dx = (b.lng - a.lng) * 111_320 * Math.cos(a.lat * k);
+  const m = Math.round(Math.hypot(dx, dy) / 10) * 10;
+  const deg = (Math.atan2(dx, dy) / k + 360) % 360;
+  const dir = ["북", "북동", "동", "남동", "남", "남서", "서", "북서"][Math.round(deg / 45) % 8];
+  return { m, dir };
 }
 
 function ModeSwitch({ mode, onChange }: { mode: Mode; onChange: (m: Mode) => void }) {
@@ -210,7 +222,15 @@ function Field({ day }: { day: Day }) {
                 </p>
                 {main.note && <p className="m-0 mt-1 text-[0.95rem] text-muted">{main.note}</p>}
               </div>
-              {mainStop && VENUE_ART[mainStop.key] && <img src={art(VENUE_ART[mainStop.key]!)} alt="" className="-mr-2 -mt-1 h-20 w-24 shrink-0 object-contain" />}
+              {mainStop && VENUE_ART[mainStop.key] && (
+                <span className="-mr-2 -mt-1 flex w-24 shrink-0 flex-col items-center gap-1">
+                  <img src={art(VENUE_ART[mainStop.key]!)} alt="" className="h-20 w-24 object-contain" />
+                  {(() => {
+                    const logo = venueLogo(mainStop.key, seed);
+                    return logo ? <img src={logo.src} alt={logo.alt} className="h-5 w-auto max-w-[6rem] object-contain" /> : null;
+                  })()}
+                </span>
+              )}
             </div>
 
             {!v.preview &&
@@ -488,7 +508,9 @@ function Review({ day }: { day: Day }) {
 }
 
 /** The big map: everyone sharing, the route, and a way to each of them. */
-export function MatesSheet({ onClose }: { onClose: () => void }) {
+export function MatesSheet({ onClose, focus: first }: { onClose: () => void; focus?: string }) {
+  const [focus, setFocus] = useState<string | undefined>(first);
+  const mapBox = useRef<HTMLDivElement>(null);
   const { base, seed, settings, setSettings } = useApp();
   const nav = useNav();
   const day = useDay();
@@ -499,7 +521,8 @@ export function MatesSheet({ onClose }: { onClose: () => void }) {
   if (!base) return null;
   return (
     <Sheet title="지도 크게 보기" onClose={onClose} wide>
-      <CityMap base={base} stops={stops} mates={mates} next={head} done={v?.preview ? 0 : head} interactive className="h-[58dvh]" inset={{ top: 16, right: 68, bottom: 28, left: 16 }} label="동료 위치와 오늘 동선 지도. 두 손가락으로 크기를 바꿔요." />
+      <div ref={mapBox} />
+      <CityMap base={base} stops={stops} mates={mates} focusId={focus} next={head} done={v?.preview ? 0 : head} interactive className="h-[58dvh]" inset={{ top: 16, right: 68, bottom: 28, left: 16 }} label="동료 위치와 오늘 동선 지도. 두 손가락으로 크기를 바꿔요." />
       <div className="flex flex-col gap-3 px-4 pb-4">
         <p className="m-0 flex flex-wrap items-center gap-x-4 gap-y-1 text-[0.9rem] text-muted">
           <span className="flex items-center gap-1.5">
@@ -523,20 +546,42 @@ export function MatesSheet({ onClose }: { onClose: () => void }) {
         ) : list.length === 0 ? (
           <p className="m-0 rounded-[22px] bg-white p-5 text-muted">지금 보이는 사람이 없어요. 공유를 켠 사람끼리만 보여요.</p>
         ) : (
+          <>
           <ul className="m-0 list-none rounded-[22px] bg-white px-5 py-1 card-edge">
-            {list.map((l) => (
-              <li key={l.id} className="flex items-center justify-between gap-3 border-t border-line py-3 first:border-0">
-                <span>
-                  <b>{l.me ? "나" : l.name}</b> <span className="text-muted">· {ago(l.at)}</span>
-                </span>
-                {!l.me && (
-                  <a href={googleWalkUrl(l.lat, l.lng)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[3rem] items-center rounded-2xl px-4 font-bold text-navy ring-1 ring-navy/25">
-                    길찾기
-                  </a>
-                )}
-              </li>
-            ))}
+            {list.map((l) => {
+              const mine = list.find((x) => x.me);
+              const gap = mine && !l.me ? apart(mine, l) : null;
+              const old = (t: number) => Date.now() - t > 10 * 60_000;
+              const gapText = !gap
+                ? ""
+                : old(mine!.at) || old(l.at)
+                  ? `${old(mine!.at) ? "내" : "이 동료"} 위치가 10분 넘게 갱신되지 않아 거리를 계산하지 않았어요`
+                  : gap.m < 30
+                    ? "바로 근처(30m 안)"
+                    : `직선 약 ${gap.m < 1000 ? `${gap.m}m` : `${(gap.m / 1000).toFixed(1)}km`} · ${gap.dir}쪽 · 걸어서 대략 ${Math.max(1, Math.round((gap.m * 1.3) / 70))}분`;
+              const on = focus === l.id;
+              return (
+                <li key={l.id} className="border-t border-line first:border-0">
+                  <button
+                    onClick={() => {
+                      setFocus(on ? undefined : l.id);
+                      mapBox.current?.scrollIntoView({ block: "start", behavior: "smooth" });
+                    }}
+                    aria-pressed={on}
+                    className="flex min-h-[3.5rem] w-full items-center justify-between gap-3 py-3 text-left"
+                  >
+                    <span>
+                      <b>{l.me ? "나" : l.name}</b> <span className="text-muted">· {ago(l.at)}</span>
+                      {gapText && <span className="num block text-[0.95rem] text-muted">{gapText}</span>}
+                    </span>
+                    <span className={`inline-flex min-h-[2.5rem] shrink-0 items-center rounded-full px-3.5 text-[0.92rem] font-bold ${on ? "bg-night text-white" : "bg-white text-navy ring-1 ring-navy/25"}`}>{on ? "전체 지도" : "위치 보기"}</span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
+          <p className="m-0 text-[0.88rem] text-muted">동료 위치는 이 앱 지도에서만 보여요. 다른 앱이나 지도 서비스로 보내지 않아요. 거리·시간은 직선거리로 어림한 값이에요.</p>
+          </>
         )}
         <button
           onClick={() => {

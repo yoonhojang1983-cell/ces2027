@@ -67,7 +67,7 @@ export function stopIndexFor(stops: { key: StopKey }[], place: string | undefine
 
 // Sketches of the real buildings on a transparent background, so they sit on any card colour.
 export const VENUE_ART: Partial<Record<StopKey, string>> = {
-  hotel: "art/b-hotel-nyny.webp",
+  hotel: "art/b-hotel.webp",
   venetian: "art/b-venetian.webp",
   lvcc: "art/b-lvcc-central.webp",
   lvcc_west: "art/b-lvcc-west.webp",
@@ -76,5 +76,23 @@ export const VENUE_ART: Partial<Record<StopKey, string>> = {
   lvcc_south: "art/b-lvcc-central.webp",
   fb: "art/b-fontainebleau.webp",
 };
+// Official venue logos, one colour (navy), shown small under the venue name. The hotel's comes from the private seed.
+export const VENUE_LOGO: Partial<Record<StopKey, { src: string; alt: string }>> = {
+  venetian: { src: "brand/venetian.svg", alt: "The Venetian Resort 로고" },
+  lvcc: { src: "brand/lvcva.svg", alt: "LVCVA(LVCC 운영) 로고" },
+  lvcc_west: { src: "brand/lvcva.svg", alt: "LVCVA(LVCC 운영) 로고" },
+  lvcc_north: { src: "brand/lvcva.svg", alt: "LVCVA(LVCC 운영) 로고" },
+  lvcc_central: { src: "brand/lvcva.svg", alt: "LVCVA(LVCC 운영) 로고" },
+  lvcc_south: { src: "brand/lvcva.svg", alt: "LVCVA(LVCC 운영) 로고" },
+};
+export function venueLogo(key: StopKey, seed: { brand?: { hotel?: string } } | null) {
+  if (key === "hotel") {
+    // Only an embedded image (no outside request, works offline), and not an oversized one.
+    const h = seed?.brand?.hotel;
+    return h && /^data:image\/(svg\+xml|png|webp|jpeg);base64,/.test(h) && h.length < 200_000 ? { src: h, alt: "숙소 로고" } : null;
+  }
+  const l = VENUE_LOGO[key];
+  return l ? { src: art(l.src), alt: l.alt } : null;
+}
 export const art = (path: string) => `${import.meta.env.BASE_URL}${path}`;
 export { endOf };

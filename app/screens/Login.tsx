@@ -90,6 +90,7 @@ export function Login({ again = false }: { again?: boolean }) {
     <main className="safe-top safe-bottom relative flex min-h-dvh flex-col items-center justify-end overflow-hidden bg-night px-5 pb-10 pt-[38dvh] sm:justify-center">
       <img src={`${import.meta.env.BASE_URL}art/hero-night.webp`} alt="" className="absolute inset-x-0 top-0 h-[52dvh] w-full object-cover object-[50%_35%]" />
       <div className="absolute inset-x-0 top-0 h-[52dvh] bg-gradient-to-b from-night/30 via-transparent to-night" />
+      <img src={`${import.meta.env.BASE_URL}brand/ces-white.webp`} alt="CES" className="absolute left-1/2 top-[calc(env(safe-area-inset-top)+1.5rem)] h-8 w-auto -translate-x-1/2" />
       <div className="relative flex w-full max-w-md flex-col gap-6 rounded-[28px] bg-white p-6 shadow-[0_24px_60px_-30px_rgba(0,0,0,0.8)]">
         <div className="flex items-center gap-4">
           <img src={`${import.meta.env.BASE_URL}icons/icon-64.png`} width={56} height={56} alt="" className="rounded-2xl" />

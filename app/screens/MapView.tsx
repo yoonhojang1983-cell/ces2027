@@ -734,9 +734,9 @@ export function MapView({ date }: { date?: string } = {}) {
                     <span>
                       <b>{memberName(l.id)}</b> <span className="text-muted">· {ago(l.at)}</span>
                     </span>
-                    <a href={googleWalkUrl(l.lat, l.lng)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[3rem] items-center rounded-2xl border border-navy px-4 font-bold text-navy">
-                      길찾기
-                    </a>
+                    <button onClick={() => nav.open({ kind: "mates", focus: l.id })} className="btn-secondary inline-flex min-h-[3rem] items-center rounded-2xl px-4 font-bold">
+                      지도에서 위치 보기
+                    </button>
                   </li>
                 ))}
               </ul>

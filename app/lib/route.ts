@@ -35,7 +35,7 @@ const isLvcc = (k: StopKey | null | undefined) => !!k && k.startsWith("lvcc");
 
 /** Which building a place text points at; null when it names no building (a bus, "도보", "부스 미확인"). */
 export function stopOfText(t: string, prev: StopKey | null): StopKey | "same" | null {
-  if (/숙소|NYNY|호텔/.test(t)) return "hotel";
+  if (/숙소|호텔|벨데스크|발레 입구/.test(t)) return "hotel";
   if (/Fontainebleau/i.test(t)) return "fb";
   if (/Venetian|Hall G|Halls A|Eureka|Sands/i.test(t)) return "venetian";
   if (/West/i.test(t)) return "lvcc_west";

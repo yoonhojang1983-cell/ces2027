@@ -268,8 +268,9 @@ function Shell() {
           {/* Fixed pixel sizes: the bar must fit a 360px phone at every text size. */}
           <div className="mx-auto flex max-w-5xl items-center gap-[6px] px-3 py-2">
             <button onClick={() => setTab("home")} className="mr-auto flex h-[48px] flex-col items-start justify-center px-1 leading-none" aria-label="홈으로">
-              <span className="num text-[19px] font-bold tracking-tight">CES 2027</span>
-              <span className="mt-[3px] text-[11px] font-medium tracking-wide text-sky/80">Las Vegas · 1.6–1.9</span>
+              {/* Official CES logo, unmodified; the year and place sit on their own line, not locked up with it. */}
+              <img src={`${import.meta.env.BASE_URL}brand/ces-white.webp`} alt="CES" width={56} height={18} className="h-[18px] w-auto" />
+              <span className="num mt-[7px] whitespace-nowrap text-[12px] font-semibold tracking-wide text-sky">2027 · 1.6–1.9</span>
             </button>
             <HeadButton icon="translate" label="통역" onClick={() => setOverlay({ kind: "interpret" })} />
             <HeadButton icon="message" label="공지" badge={unread} onClick={() => setOverlay({ kind: "notices" })} aria={unread ? `공지, 확인 안 한 공지 ${unread}개` : "공지"} />
@@ -346,7 +347,7 @@ function Shell() {
       {overlay?.kind === "sos" && <Sos onClose={close} />}
       {overlay?.kind === "settings" && <Settings onClose={close} update={up} />}
       {overlay?.kind === "company" && <CompanySheet id={overlay.id} onClose={close} />}
-      {overlay?.kind === "mates" && <MatesSheet onClose={close} />}
+      {overlay?.kind === "mates" && <MatesSheet onClose={close} focus={overlay.focus} />}
       {overlay?.kind === "amenities" && <Amenities onClose={close} at={overlay.at} />}
     </NavCtx.Provider>
   );

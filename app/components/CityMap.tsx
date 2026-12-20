@@ -9,6 +9,7 @@ import type { MapBase } from "../lib/types";
 export interface Mate {
   id: string;
   label: string; // short name shown in the dot ("나" for this phone)
+  name?: string; // full name, shown above the dot when focused
   team: "A" | "B";
   me?: boolean;
   xy: XY;
@@ -30,6 +31,7 @@ export function CityMap({
   label,
   children,
   inset,
+  focusId,
 }: {
   base: MapBase;
   stops: MapStop[];
@@ -42,6 +44,8 @@ export function CityMap({
   children?: ReactNode;
   /** Pixels at each edge covered by overlays (title, chips, the sheet below); the route stays clear of them. */
   inset?: { top?: number; right?: number; bottom?: number; left?: number };
+  /** A mate to centre and enlarge (about 600 m across), shown only inside the app. */
+  focusId?: string;
 }) {
   // The frame follows the box's shape, so the route fills a wide desk screen and a tall phone alike.
   const box = useRef<HTMLDivElement>(null);
@@ -93,6 +97,25 @@ export function CityMap({
     setView(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stopsKey]);
+  // Zoom to a person only when they are picked (not on every position update, so a pinch stays);
+  // dropping the pick, or the person leaving the list, hands the map back to the whole view.
+  const focusMate = focusId ? mates.find((m) => m.id === focusId) : undefined;
+  const focusOn = focusMate ? focusMate.id : "";
+  const hadFocus = useRef("");
+  useEffect(() => {
+    if (focusMate) {
+      touched.current = true;
+      const w = 600;
+      const h = (w * size.h) / Math.max(1, size.w);
+      setView({ x: focusMate.xy[0] - w / 2, y: focusMate.xy[1] - h / 2, w, h });
+    } else if (hadFocus.current) {
+      touched.current = false;
+      setView(frame);
+    }
+    hadFocus.current = focusOn;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusOn, size.w > 0]);
+  const reduceMotion = typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const svgRef = useRef<SVGSVGElement>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const gesture = useRef<{ v: View; x: number; y: number; dist: number } | null>(null);
@@ -239,10 +262,21 @@ export function CityMap({
           );
         })}
 
-        {mates.map((m) => {
+        {[...mates].sort((a, b) => Number(a.id === focusId) - Number(b.id === focusId)).map((m) => {
           const r = u * 2.9;
+          const on = m.id === focusId;
           return (
-            <g key={m.id} opacity={m.stale ? 0.5 : 1}>
+            <g key={m.id} opacity={m.stale && !on ? 0.5 : 1}>
+              {on && (
+                <>
+                  <circle cx={m.xy[0]} cy={m.xy[1]} r={r * 2.1} fill="none" stroke="#ff7a2f" strokeWidth={u * 0.7}>
+                    {!reduceMotion && <animate attributeName="r" values={`${r * 1.6};${r * 2.6};${r * 1.6}`} dur="2.4s" repeatCount="indefinite" />}
+                  </circle>
+                  <text x={m.xy[0]} y={m.xy[1] - r * 3.1} fontSize={r * 1.1} textAnchor="middle" fill="#fff" fontWeight={800} paintOrder="stroke" stroke="#0a1e3c" strokeWidth={u * 1.2} strokeLinejoin="round">
+                    {m.name ?? m.label}
+                  </text>
+                </>
+              )}
               <circle cx={m.xy[0]} cy={m.xy[1]} r={Math.max(m.acc, r * 1.4)} fill="#7fd3f6" opacity={0.12} />
               <circle cx={m.xy[0]} cy={m.xy[1]} r={r} fill={m.me ? "#ffffff" : m.team === "A" ? "#2f7fe0" : "#18a879"} stroke={m.me ? "#ff7a2f" : "#fff"} strokeWidth={u * 0.5} />
               <text x={m.xy[0]} y={m.xy[1] + r * 0.33} fontSize={m.label.length > 1 ? r * 0.82 : r * 1.05} textAnchor="middle" fill={m.me ? "#0a1e3c" : "#fff"} fontWeight={700}>

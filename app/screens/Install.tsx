@@ -38,6 +38,7 @@ export function Install({ onOpen }: { onOpen: () => void }) {
       <div className="absolute inset-x-0 top-0 h-[50dvh] bg-gradient-to-b from-night/20 via-night/10 to-night" />
       <div className="relative flex w-full max-w-md flex-col items-center gap-6 text-center">
         <img src={`${import.meta.env.BASE_URL}icons/icon-192.png`} width={112} height={112} alt="" className="rounded-[26px] shadow-[0_12px_32px_rgba(0,0,0,0.35)]" />
+        <img src={`${import.meta.env.BASE_URL}brand/ces-white.webp`} alt="CES" className="h-7 w-auto" />
         <div className="flex flex-col gap-2">
           <h1 className="m-0 text-[1.8rem] font-bold">CES 2027 어시스턴트</h1>
           <p className="m-0 text-[1.05rem] leading-relaxed text-white/85">

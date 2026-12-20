@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CityMap } from "../components/CityMap";
 import { Icon } from "../components/Icon";
-import { art, stopIndexFor, useClock, VENUE_ART } from "../lib/day";
+import { art, stopIndexFor, useClock, VENUE_ART, venueLogo } from "../lib/day";
 import { legOf, legText, placeStops } from "../lib/geo";
 import { useNav, type PlanView } from "../lib/nav";
 import { boothOf, boothOrder, companyForItem, daySchedule, endOf, focusDate, tripDates } from "../lib/plan";
@@ -221,6 +221,10 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
                   {VENUE_ART[g.stop.key] ? <img src={art(VENUE_ART[g.stop.key]!)} alt="" className="h-full w-full object-contain drop-shadow-[0_4px_6px_rgba(10,30,60,0.16)]" /> : <span className="num text-[1.3rem] font-semibold text-navy/60">H</span>}
                 </span>
                 <div className="min-w-0 flex-1">
+                  {(() => {
+                    const logo = venueLogo(g.stop.key, seed);
+                    return logo ? <img src={logo.src} alt={logo.alt} className="mb-1 block h-[22px] w-auto max-w-[10rem] object-contain object-left" /> : null;
+                  })()}
                   <p className="m-0 font-bold">{g.stop.name}</p>
                   <p className="num m-0 text-[0.9rem] text-muted">
                     {first.start}–{hhmm(endOf(last))}
@@ -442,8 +446,8 @@ function DayBar({ items, groups, date, now, onPick }: { items: ScheduleItem[]; g
         {totals.map(({ k, min }) => (
           <li key={k} className="flex items-center gap-2">
             <i className="inline-block h-3 w-3 shrink-0 rounded-[4px]" style={{ background: KIND_COLOR[k] }} />
-            <span className="min-w-0 flex-1 truncate">{k === "visit" ? "기업 방문" : KIND_LABEL[k]}</span>
-            <span className="num text-muted">{spanKo(min)}</span>
+            <span className="min-w-0 flex-1 whitespace-nowrap">{k === "visit" ? "방문" : KIND_LABEL[k]}</span>
+            <span className="num whitespace-nowrap text-muted">{spanKo(min)}</span>
           </li>
         ))}
       </ul>

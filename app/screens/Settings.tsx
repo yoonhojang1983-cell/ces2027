@@ -77,6 +77,9 @@ export function Settings({ onClose, update }: { onClose: () => void; update: Upd
           {update.checking === "none" && <p className="m-0 font-bold text-muted">이 화면에서는 새 버전을 확인할 수 없어요. 홈 화면 아이콘으로 연 앱에서 확인해 주세요.</p>}
           {update.checking === "fail" && <p className="m-0 font-bold text-alert">확인하지 못했어요. 인터넷을 확인해 주세요.</p>}
         </div>
+        <p className="m-0 mt-4 border-t border-line pt-3 text-[0.85rem] leading-relaxed text-muted">
+          CES®와 그 로고는 CTA(Consumer Technology Association)의 등록상표예요. 장소 로고는 각 운영사의 상표예요. 이 앱은 K-water 참관단 내부 안내용이며 CTA·CES와 제휴 관계가 없어요. 지도 © OpenStreetMap contributors (ODbL).
+        </p>
       </Section>
       {import.meta.env.DEV && (
         <Section title="개발용 시계(이 컴퓨터에서만 보임)">
