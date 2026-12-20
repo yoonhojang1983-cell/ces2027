@@ -72,8 +72,9 @@ function ModeBar({ day }: { day: Day }) {
   const idx = day.mode === "field" ? 0 : 1;
   const manual = day.chosen && day.mode !== day.auto;
   return (
-    <div className="bleed -mt-4 bg-night pb-2.5 pt-1.5 text-white">
-      <div className="gut flex items-center gap-2">
+    // On a wide screen the bar stays under the header (76px, like the schedule's day bar), so the map never moves.
+    <div className="bleed -mt-4 bg-night pb-2.5 pt-1.5 text-white lg:sticky lg:top-[calc(60px+env(safe-area-inset-top))] lg:z-20 lg:flex lg:h-[76px] lg:items-center lg:py-0">
+      <div className="gut flex w-full items-center gap-2">
         <div role="radiogroup" aria-label="화면 모드" className="relative grid min-w-0 flex-1 grid-cols-2 rounded-full bg-white/[0.07] p-[3px] ring-1 ring-inset ring-white/10 md:max-w-[26rem] md:flex-none md:basis-[26rem]">
           <span aria-hidden className="seg-thumb pointer-events-none absolute bottom-[3px] left-[3px] top-[3px] w-[calc(50%-3px)] rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.25),0_4px_12px_rgba(0,0,0,0.2)]" style={{ transform: `translateX(${idx * 100}%)` }} />
           {MODES.map((x) => {
@@ -148,9 +149,9 @@ function Field({ day }: { day: Day }) {
   const korea = (clock.minutes + 17 * 60) % (24 * 60);
 
   return (
-    <div className="bleed flex flex-col lg:mx-0 lg:mt-4 lg:grid lg:grid-cols-[minmax(0,1.3fr)_minmax(25rem,1fr)] lg:items-start lg:gap-6">
-      <div className="relative lg:sticky lg:top-[76px] lg:overflow-hidden lg:rounded-[28px] lg:shadow-[0_24px_60px_-34px_rgba(10,30,60,0.7)]">
-        <CityMap base={base!} stops={stops} mates={mates} next={headIdx} done={v.preview ? 0 : headIdx} className="h-[44dvh] min-h-[300px] lg:h-[calc(100dvh-236px)] lg:min-h-[320px]" inset={{ top: 84, bottom: 92, left: 16, right: 16 }} label={`오늘 동선과 동료 위치 지도. 들르는 곳 ${stops.length}곳`}>
+    <div className="bleed flex flex-col lg:mx-0 lg:mt-[16px] lg:grid lg:grid-cols-[minmax(0,1.3fr)_minmax(25rem,1fr)] lg:items-start lg:gap-6">
+      <div className="relative lg:sticky lg:top-[calc(152px+env(safe-area-inset-top))] lg:overflow-hidden lg:rounded-[28px] lg:shadow-[0_24px_60px_-34px_rgba(10,30,60,0.7)]">
+        <CityMap base={base!} stops={stops} mates={mates} next={headIdx} done={v.preview ? 0 : headIdx} className="h-[44dvh] min-h-[300px] lg:h-[calc(100dvh-248px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:min-h-[260px]" inset={{ top: 84, bottom: 92, left: 16, right: 16 }} label={`오늘 동선과 동료 위치 지도. 들르는 곳 ${stops.length}곳`}>
           <button onClick={() => nav.open({ kind: "mates" })} className="press-flat absolute inset-0 z-0" aria-label="지도 크게 보기" />
           <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-night from-15% to-transparent" />
           <div className="absolute left-4 top-3 text-white">

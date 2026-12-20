@@ -37,6 +37,8 @@ if (!ci) {
 }
 
 function checkText(where, text) {
+  // Workbox content hashes (revision:"<32 hex>") are random and can look like a phone number.
+  text = text.replace(/revision:"[0-9a-f]{32}"/g, 'revision:""');
   for (const r of RULES) if (r.re.test(text)) problems.push(`${where}: ${r.name}`);
 }
 

@@ -265,6 +265,7 @@ function Shell() {
   );
 
   const unread = (news?.notices ?? []).filter((n) => !n.acked).length;
+  const fixedMap = tab === "plan" || tab === "home"; // tabs whose wide layout holds the map still
   const close = () => setOverlay(null);
 
   return (
@@ -303,7 +304,8 @@ function Shell() {
           )}
         </header>
 
-        <main className="gut w-full flex-1 pb-36 pt-4">
+        {/* On a wide screen the map on Home and the schedule stays put: its column must reach this far down (96px). */}
+        <main className={`gut w-full flex-1 pb-32 pt-4 ${fixedMap ? "lg:pb-[96px]" : ""}`}>
           {/* A new tab slides in from the side it lies on in the menu. */}
           <div key={tab} className={slide.first ? "" : "page-in"} style={{ ["--dx" as string]: String(slide.dx) }}>
             {tab === "home" && <Home />}
@@ -312,7 +314,7 @@ function Shell() {
             {tab === "companies" && <Companies />}
             {tab === "summary" && <Summary />}
           </div>
-          <button onClick={up.check} className="mx-auto mt-6 block min-h-[3rem] px-4 text-[0.85rem] text-muted">
+          <button onClick={up.check} className={`mx-auto mt-6 block min-h-[3rem] px-4 text-[0.85rem] text-muted ${fixedMap ? "lg:hidden" : ""}`}>
             v{APP_VERSION} · 새 버전 확인
             {up.checking === "latest" && " — 지금이 최신 버전이에요"}
             {up.checking === "busy" && " — 확인하는 중"}
@@ -326,14 +328,15 @@ function Shell() {
           <ul className="mx-auto m-0 grid max-w-3xl list-none grid-cols-5 p-0">
             {TABS.map((t) =>
               t.id === "record" ? (
-                <li key={t.id} className="flex justify-center">
+                <li key={t.id} className="flex items-center justify-center">
+                  {/* The main action, kept inside the bar: a raised orange tile, never over the page. */}
                   <button
                     onClick={() => nav.record()}
-                    className={`-mt-6 flex h-[66px] w-[66px] flex-col items-center justify-center rounded-full font-bold shadow-[0_10px_24px_-10px_rgba(255,122,47,0.8)] ring-4 ring-white ${tab === t.id ? "bg-night text-ember" : "bg-ember text-white"}`}
+                    className={`flex h-[52px] w-[64px] flex-col items-center justify-center gap-[3px] rounded-[18px] font-bold shadow-[0_8px_18px_-10px_rgba(255,122,47,0.95),inset_0_1px_0_rgba(255,255,255,0.35)] ${tab === t.id ? "bg-night text-ember" : "bg-gradient-to-b from-[#ff8a45] to-ember text-white"}`}
                     aria-current={tab === t.id ? "page" : undefined}
                   >
-                    <Icon name="plus" size={28} />
-                    <span className="text-[14px]">기록</span>
+                    <Icon name="plus" size={22} />
+                    <span className="text-[13px] leading-none">기록</span>
                   </button>
                 </li>
               ) : (

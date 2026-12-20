@@ -69,7 +69,8 @@ export function Plan() {
 
   return (
     <div className="bleed -mt-4 flex flex-col">
-      <div className="gut flex flex-col gap-2 bg-night pb-2.5 pt-2 text-white md:flex-row md:items-center md:justify-between md:gap-6 md:py-3">
+      {/* On a wide screen this bar stays under the header, so the map below it never moves. */}
+      <div className="gut flex flex-col gap-2 bg-night pb-2.5 pt-2 text-white md:flex-row md:items-center md:justify-between md:gap-6 md:py-3 lg:sticky lg:top-[calc(60px+env(safe-area-inset-top))] lg:z-20 lg:h-[76px] lg:py-0">
         {/* Days: one slim segmented track; the white tab slides to the chosen day. */}
         <div className="relative grid rounded-[14px] bg-white/[0.07] p-[3px] ring-1 ring-inset ring-white/10 md:w-[24rem]" style={{ gridTemplateColumns: `repeat(${dates.length}, minmax(0, 1fr))` }} role="group" aria-label="날짜">
           {dayIdx >= 0 && (
@@ -138,10 +139,11 @@ export function Plan() {
         </div>
       ) : (
         // A wide screen shows the map and the day side by side; a phone shows them one under the other.
-        <div className={(view === "route" && base) || view === "google" ? "lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:items-start lg:gap-6 lg:px-[var(--gut)] lg:pt-4" : "lg:px-[var(--gut)] lg:pt-4"}>
-          <div className="lg:sticky lg:top-[76px] lg:overflow-hidden lg:rounded-[28px] lg:shadow-[0_24px_60px_-34px_rgba(10,30,60,0.7)]">
+        <div className={(view === "route" && base) || view === "google" ? "lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:items-start lg:gap-6 lg:px-[var(--gut)] lg:pt-[16px]" : "lg:px-[var(--gut)] lg:pt-[16px]"}>
+          {/* Held where it first appears (header 60 + day bar 76 + gap 16): only the day on the right scrolls. */}
+          <div className="lg:sticky lg:top-[calc(152px+env(safe-area-inset-top))] lg:overflow-hidden lg:rounded-[28px] lg:shadow-[0_24px_60px_-34px_rgba(10,30,60,0.7)]">
             {view === "route" && base && (
-              <CityMap base={base} stops={mapStops} next={nextIdx} done={nextIdx} interactive onExpand={() => nav.open({ kind: "routeMap", date: d })} className="h-[46dvh] min-h-[300px] lg:h-[calc(100dvh-250px)] lg:min-h-[320px]" inset={{ top: 16, right: 68, bottom: 28, left: 16 }} label={`${d} ${me.team}조 동선 지도. 누르면 크게 열려요.`} />
+              <CityMap base={base} stops={mapStops} next={nextIdx} done={nextIdx} interactive onExpand={() => nav.open({ kind: "routeMap", date: d })} className="h-[46dvh] min-h-[300px] lg:h-[calc(100dvh-248px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:min-h-[260px]" inset={{ top: 16, right: 68, bottom: 28, left: 16 }} label={`${d} ${me.team}조 동선 지도. 누르면 크게 열려요.`} />
             )}
             {view === "google" && <GoogleDay mid={seed.mymaps} stops={day.stops} title={`${d} ${me.team}조 동선`} />}
           </div>
@@ -216,7 +218,7 @@ function GoogleDay({ mid, stops, title }: { mid?: string; stops: Stop[]; title: 
           ),
         )}
       </div>
-      <div className="relative h-[54dvh] min-h-[320px] bg-[#e8eaed]">
+      <div className="relative h-[54dvh] min-h-[320px] bg-[#e8eaed] lg:h-[calc(100dvh-312px-env(safe-area-inset-top)-env(safe-area-inset-bottom))]">
         <div className={`pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-night text-white/80 transition-opacity duration-500 ${loaded ? "opacity-0" : "opacity-100"}`} aria-hidden={loaded}>
           {offline || stuck ? (
             <span className="max-w-[18rem] px-4 text-center">

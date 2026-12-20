@@ -167,6 +167,13 @@ function speak(text: string) {
   speechSynthesis.speak(u);
 }
 
+/** The card's own drawing (public/art/cards), shown on the card and as a thumbnail in the list. */
+function CardArt({ no, className, lazy = false }: { no: number; className: string; lazy?: boolean }) {
+  const [gone, setGone] = useState(false);
+  if (gone) return null;
+  return <img src={`${import.meta.env.BASE_URL}art/cards/c${String(no).padStart(2, "0")}.webp`} alt="" aria-hidden decoding="async" loading={lazy ? "lazy" : "eager"} onError={() => setGone(true)} className={`select-none object-contain ${className}`} />;
+}
+
 export function Cards({ onClose, start }: { onClose: () => void; start?: number }) {
   const [open, setOpen] = useState<number | undefined>(start);
   const [shown, setShown] = useState<number[]>(CARDS.map((c) => c.no)); // the list as filtered, for 이전/다음
@@ -189,7 +196,8 @@ export function Cards({ onClose, start }: { onClose: () => void; start?: number 
             카드 목록
           </button>
         </div>
-        <div className="flex flex-1 flex-col items-center justify-center gap-6 overflow-y-auto p-6 text-center">
+        <div className="flex flex-1 flex-col items-center justify-center-safe gap-5 overflow-y-auto p-6 text-center">
+          <CardArt key={card.no} no={card.no} className="h-[26dvh] max-h-[240px] min-h-[120px] w-auto max-w-full" />
           <p className="m-0 text-[2.4rem] font-bold leading-tight text-ink" lang="en">
             {card.en}
           </p>
@@ -272,12 +280,18 @@ function CardList({ onClose, onOpen, onShown }: { onClose: () => void; onOpen: (
         <ul className="m-0 flex list-none flex-col gap-2 p-0">
           {list.map((c) => (
             <li key={c.no} className="flex items-stretch gap-1 rounded-2xl bg-white card-edge">
-              <button onClick={() => onOpen(c.no)} className="flex min-h-[3.6rem] min-w-0 flex-1 flex-col px-4 py-2 text-left">
-                <span className="text-[0.82rem] font-semibold text-muted">
-                  {c.group} · {c.topic}
+              <button onClick={() => onOpen(c.no)} className="flex min-h-[3.6rem] min-w-0 flex-1 items-center gap-2.5 py-2 pl-3 pr-1 text-left">
+                {/* Fixed box, so a missing picture never shifts the row. */}
+                <span aria-hidden className="flex h-[52px] w-[52px] shrink-0 items-center justify-center sm:h-[64px] sm:w-[64px]">
+                  <CardArt no={c.no} lazy className="max-h-full max-w-full" />
                 </span>
-                <b lang="en">{c.en}</b>
-                <span className="text-[0.95rem] text-muted">{c.ko}</span>
+                <span className="flex min-w-0 flex-col">
+                  <span className="text-[0.82rem] font-semibold text-muted">
+                    {c.group} · {c.topic}
+                  </span>
+                  <b lang="en">{c.en}</b>
+                  <span className="text-[0.95rem] text-muted">{c.ko}</span>
+                </span>
               </button>
               <button
                 onClick={() => toggle(c.no)}

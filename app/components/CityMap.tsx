@@ -6,6 +6,7 @@ import { fitBox, legOf, legPath, legText, midOf, type MapStop, type XY } from ".
 import { walking, type StopKey } from "../lib/route";
 import { useApp } from "../lib/store";
 import type { MapBase } from "../lib/types";
+import { arrowsAlong, GLYPH, legPoints, offsetLine, pathOf, placeLabels, staticMarks, textWidth, type MarkKind } from "./mapMarks";
 
 export interface Mate {
   id: string;
@@ -74,10 +75,15 @@ export function CityMap({
         const a = stops[i];
         const road = legOf(seed, a.key, s.key);
         const walk = walking(a.key as StopKey, s.key as StopKey);
-        return { d: road?.d ?? legPath(a.xy, s.xy), mid: road ? midOf(road.pts) : ([(a.xy[0] + s.xy[0]) / 2, (a.xy[1] + s.xy[1]) / 2] as XY), walk: road ? road.mode === "walk" : walk, text: legText(road, walk), pts: road?.pts ?? [] };
+        // Out and back along the same street: both legs are drawn as lanes beside each other.
+        const twin = stops.slice(1).some((t, j) => j !== i && stops[j].key === s.key && t.key === a.key);
+        // Without a street path, both directions of a pair follow one curve (else they bend apart).
+        const line = road?.pts.length ? road.pts : twin && a.key > s.key ? legPoints([], s.xy, a.xy).reverse() : legPoints([], a.xy, s.xy);
+        return { d: road?.d ?? legPath(a.xy, s.xy), mid: road ? midOf(road.pts) : line[Math.floor(line.length / 2)], walk: road ? road.mode === "walk" : walk, text: legText(road, walk), pts: road?.pts ?? [], line, twin };
       }),
     [seed, stops],
   );
+  const marks = useMemo(() => staticMarks(base), [base]);
   const points = [...stops.map((s) => s.xy), ...legs.flatMap((l) => l.pts), ...mates.map((m) => m.xy)];
   const pointsKey = points.map((p) => p.map(Math.round).join(",")).join(";");
   const stopsKey = stops.map((s) => s.key).join(">");
@@ -284,6 +290,91 @@ export function CityMap({
   const u = (view.w / Math.max(1, size.w)) * (size.w < 640 ? 4.1 : 5.2);
   const nextIdx = next ?? -1;
   const doneIdx = done ?? 0;
+  // Lanes for out-and-back legs (about 4 px either side of the street) and the arrows along each leg.
+  // Worked out again only when the zoom changes, not on every frame of a drag.
+  const uKey = Math.round(u * 100) / 100;
+  const lanes = useMemo(() => {
+    const placed: XY[] = [];
+    return legs.map((l, i) => {
+      const line = l.twin ? offsetLine(l.line, uKey * 1.1) : l.line;
+      // The return lane of a pair puts its arrows half a step later, so the lanes' arrows never sit side by side.
+      const later = l.twin && legs.findIndex((x, j) => x.twin && stops[j].key === stops[i + 1].key && stops[j + 1].key === stops[i].key) < i;
+      // Where two different legs share a street, an arrow that would sit on another leg's arrow is left out.
+      const arrows = i + 1 <= doneIdx ? [] : arrowsAlong(line, uKey * 16, uKey * 5, { xy: l.mid, r: uKey * 6.5 }, later ? uKey * 8 : 0).filter((a) => !placed.some((p) => Math.hypot(p[0] - a.xy[0], p[1] - a.xy[1]) < uKey * 3));
+      placed.push(...arrows.map((a) => a.xy));
+      return { d: l.twin ? pathOf(line) : l.d, arrows };
+    });
+  }, [legs, stops, uKey, doneIdx]);
+
+  // Names on the map: the day's stops always; hall names and well-known places where there is room.
+  const near = (a: XY, b: XY, d: number) => Math.hypot(a[0] - b[0], a[1] - b[1]) < d;
+  const inView = (xy: XY) => xy[0] > view.x && xy[0] < view.x + view.w && xy[1] > view.y && xy[1] < view.y + view.h;
+  const shown = stops.map((s, i) => !(s.key === "hotel" && i > 0 && stops[0].key === "hotel" && i === stops.length - 1));
+  // The hotel is drawn once (as the first stop): on the way back it is also the next stop.
+  const last = stops.length - 1;
+  const nextAt = (i: number) => i === nextIdx || (i === 0 && last > 0 && !shown[last] && nextIdx === last);
+  const stopR = (i: number) => u * (nextAt(i) ? 2.6 : 2.1);
+  const legBox = legs.map((l, i) => {
+    const fs = u * 2.4;
+    const w = textWidth(l.text, fs) + u * 2.4;
+    return { x: l.mid[0] - w / 2, y: l.mid[1] - fs * 0.95, w, h: fs * 1.7, on: !(i + 1 <= doneIdx && !interactive) };
+  });
+  // Larger type on a phone (about 12 px for stops, 10 px for other places).
+  const small = size.w < 640;
+  const STOP_FS = u * (small ? 3 : 2.5);
+  const MARK_FS = u * (small ? 2.5 : 2.1);
+  const HALL_FS = u * (small ? 2.4 : 2);
+  const ROAD_FS = u * (small ? 2.3 : 1.9);
+  type Cand = { type: "stop" | "hall" | "mark"; text: string; icon?: MarkKind; xy: XY; w: number; h: number; gap: number; must?: boolean; center?: boolean; i?: number };
+  const cands: Cand[] = [];
+  stops.forEach((s, i) => {
+    if (!shown[i]) return;
+    const text = s.key === "hotel" ? "숙소" : s.name;
+    cands.push({ type: "stop", i, text, icon: s.key === "hotel" ? "hotel" : "expo", xy: s.xy, w: textWidth(text, STOP_FS) + STOP_FS * 2.7, h: STOP_FS * 1.9, gap: stopR(i) + u * 0.8, must: true });
+  });
+  if (view.w < 2600)
+    for (const h of marks.halls) {
+      if (inView(h.xy) && !stops.some((s) => near(s.xy, h.xy, 150))) cands.push({ type: "hall", text: h.label, xy: h.xy, w: textWidth(h.label, HALL_FS), h: HALL_FS * 1.2, gap: 0, center: true });
+    }
+  for (const l of marks.landmarks) {
+    if ((l.tier === 2 && view.w > 5200) || (l.tier === 3 && view.w > 2800) || !inView(l.xy) || stops.some((s) => near(s.xy, l.xy, 260))) continue;
+    cands.push({ type: "mark", text: l.label, icon: l.kind, xy: l.xy, w: textWidth(l.label, MARK_FS) + MARK_FS * 2.7, h: MARK_FS * 1.9, gap: u * 1.4 });
+  }
+  const placed = placeLabels(cands, [
+    ...stops.flatMap((s, i) => (shown[i] ? [{ x: s.xy[0] - stopR(i), y: s.xy[1] - stopR(i), w: stopR(i) * 2, h: stopR(i) * 2 }] : [])),
+    ...legBox.filter((b) => b.on),
+    ...mates.map((m) => ({ x: m.xy[0] - u * 2.9, y: m.xy[1] - u * 2.9, w: u * 5.8, h: u * 5.8 })),
+    // The zoom buttons in the top right corner (72 px wide).
+    ...(interactive ? [((k) => ({ x: view.x + view.w - 76 * k, y: view.y, w: 76 * k, h: (onExpand ? 236 : 172) * k }))(view.w / Math.max(1, size.w))] : []),
+  ], ((k) => ({ x: view.x + it.left * k, y: view.y + it.top * k, w: view.w - (it.left + it.right) * k, h: view.h - (it.top + it.bottom) * k }))(view.w / Math.max(1, size.w))); // clear of the title, chips and buttons laid over the map
+  const pillLabel = (c: Cand, p: { x: number; y: number; w: number; h: number }, k: number) => {
+    const fs = c.type === "stop" ? STOP_FS : MARK_FS;
+    const i = c.i ?? -1;
+    const isNext = c.type === "stop" && nextAt(i);
+    const past = c.type === "stop" && i < doneIdx && !isNext;
+    const tone =
+      c.type === "mark"
+        ? { bg: "#0a1e3c", line: "#2b5a92", text: "#d6e6f8", badge: "#173a66", glyph: "#7fd3f6", weight: 600 }
+        : isNext
+          ? { bg: "#ff7a2f", line: "#ffd2b5", text: "#0a1e3c", badge: "#0a1e3c", glyph: "#ffb37f", weight: 800 }
+          : past
+            ? { bg: "#294a78", line: "#3c5f8f", text: "#c9d6e8", badge: "#1d3b63", glyph: "#9db4d3", weight: 700 }
+            : { bg: "#f4f8fc", line: "#0a1e3c", text: "#0a1e3c", badge: "#0a1e3c", glyph: "#7fd3f6", weight: 800 };
+    const r = p.h / 2;
+    const g = p.h * 0.5; // glyph box
+    return (
+      <g key={`lb${k}`} opacity={c.type === "mark" ? 0.92 : 1}>
+        <rect x={p.x} y={p.y} width={p.w} height={p.h} rx={r} fill={tone.bg} fillOpacity={c.type === "mark" ? 0.86 : 1} stroke={tone.line} strokeWidth={u * (c.type === "mark" ? 0.18 : 0.28)} />
+        <circle cx={p.x + r} cy={p.y + r} r={r * 0.74} fill={tone.badge} />
+        {c.icon && (
+          <path d={GLYPH[c.icon]} transform={`translate(${p.x + r - g / 2} ${p.y + r - g / 2}) scale(${g / 24})`} fill="none" stroke={tone.glyph} strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
+        )}
+        <text x={p.x + p.h * 0.98} y={p.y + r + fs * 0.36} fontSize={fs} fill={tone.text} fontWeight={tone.weight} fontFamily="Pretendard Variable, sans-serif">
+          {c.text}
+        </text>
+      </g>
+    );
+  };
 
   return (
     <div ref={box} className={`relative overflow-hidden bg-night ${className}`}>
@@ -315,6 +406,26 @@ export function CityMap({
         {Object.entries(base.halls).map(([k, h]) => (
           <path key={k} d={h.hull} fill="#7fd3f6" fillOpacity={0.08} stroke="#7fd3f6" strokeOpacity={0.35} strokeWidth={3} />
         ))}
+        {/* A few street names, quiet, along the street. */}
+        {view.w < 7000 &&
+          marks.roads.map((r, i) => {
+            const fs = ROAD_FS;
+            if (r.len < textWidth(r.text, fs) * 1.25 || !inView(r.xy)) return null;
+            return (
+              <text key={`rd${i}`} transform={`translate(${r.xy[0]} ${r.xy[1]}) rotate(${r.angle})`} y={fs * 0.35} fontSize={fs} textAnchor="middle" fill="#5a82b4" fontWeight={600} letterSpacing={fs * 0.04} paintOrder="stroke" stroke="#0a1e3c" strokeWidth={u * 0.7} strokeLinejoin="round" fontFamily="Pretendard Variable, sans-serif">
+                {r.text}
+              </text>
+            );
+          })}
+        {placed.map((p, k) => {
+          const c = cands[k];
+          if (!p || c.type !== "hall") return null;
+          return (
+            <text key={`hl${k}`} x={c.xy[0]} y={c.xy[1] + u * 0.7} fontSize={HALL_FS} textAnchor="middle" fill="#7fd3f6" fillOpacity={0.8} fontWeight={700} fontFamily="Pretendard Variable, sans-serif">
+              {c.text}
+            </text>
+          );
+        })}
 
         {/* The ribbon along the streets: a shuttle ride is a solid line, a walk a row of dots.
             Legs already done stay faint, the rest glow. */}
@@ -323,9 +434,9 @@ export function CityMap({
           const dots = l.walk ? `0 ${u * 1.25}` : undefined;
           return (
             <g key={`leg${i}`}>
-              {!past && <path d={l.d} fill="none" stroke={`url(#ribbon${uid})`} strokeWidth={u * 1.6} strokeLinecap="round" strokeLinejoin="round" opacity={0.5} filter={`url(#glow${uid})`} />}
+              {!past && <path d={lanes[i].d} fill="none" stroke={`url(#ribbon${uid})`} strokeWidth={u * 1.6} strokeLinecap="round" strokeLinejoin="round" opacity={0.5} filter={`url(#glow${uid})`} />}
               <path
-                d={l.d}
+                d={lanes[i].d}
                 fill="none"
                 stroke={past ? "#3c5f8f" : `url(#ribbon${uid})`}
                 strokeWidth={u * (l.walk ? 0.95 : past ? 0.45 : 0.7)}
@@ -333,14 +444,24 @@ export function CityMap({
                 strokeLinejoin="round"
                 strokeDasharray={dots ?? (past ? `${u} ${u * 0.8}` : undefined)}
               />
+              {/* Which way to go: a light pulse runs along the leg, and arrow heads point the way. */}
+              {!past && !reduceMotion && (
+                <path d={lanes[i].d} fill="none" stroke="#ffffff" strokeOpacity={0.75} strokeWidth={u * 0.42} strokeLinecap="round" strokeDasharray={`${u * 2.6} ${u * 13.4}`}>
+                  <animate attributeName="stroke-dashoffset" from={u * 16} to={0} dur="1.4s" repeatCount="indefinite" />
+                </path>
+              )}
+              {!past &&
+                lanes[i].arrows.map((a, k) => (
+                  <path key={k} d={`M${-u * 0.95} ${-u * 1.15}L${u * 1.25} 0L${-u * 0.95} ${u * 1.15}Z`} transform={`translate(${a.xy[0]} ${a.xy[1]}) rotate(${a.angle})`} fill="#ffffff" stroke="#0a1e3c" strokeWidth={u * 0.3} strokeLinejoin="round" paintOrder="stroke" />
+                ))}
             </g>
           );
         })}
 
         {stops.map((s, i) => {
-          const isNext = i === nextIdx;
-          const past = i < doneIdx;
-          const r = u * (isNext ? 2.6 : 2.1);
+          const isNext = nextAt(i);
+          const past = i < doneIdx && !isNext;
+          const r = stopR(i);
           const hotel = s.key === "hotel";
           // Hotel is the first and last stop: draw it once.
           if (hotel && i > 0 && stops[0].key === "hotel" && i === stops.length - 1) return null;
@@ -350,7 +471,7 @@ export function CityMap({
                 <circle cx={s.xy[0]} cy={s.xy[1]} r={r * 1.9} fill="#ff7a2f" opacity={0.22} className="motion-safe:animate-ping [transform-box:fill-box] [transform-origin:center]" />
               )}
               <circle cx={s.xy[0]} cy={s.xy[1]} r={r} fill={isNext ? "#ff7a2f" : past ? "#294a78" : "#f4f8fc"} stroke="#0a1e3c" strokeWidth={u * 0.45} />
-              <text x={s.xy[0]} y={s.xy[1] + r * 0.36} fontSize={r * 1.05} textAnchor="middle" fontWeight={700} fill={isNext ? "#fff" : past ? "#9db4d3" : "#0a1e3c"} fontFamily="Sora, Pretendard Variable, sans-serif">
+              <text x={s.xy[0]} y={s.xy[1] + r * 0.36} fontSize={r * 1.05} textAnchor="middle" fontWeight={700} fill={isNext ? "#0a1e3c" : past ? "#9db4d3" : "#0a1e3c"} fontFamily="Sora, Pretendard Variable, sans-serif">
                 {hotel ? "H" : s.n}
               </text>
             </g>
@@ -361,7 +482,7 @@ export function CityMap({
         {legs.map((l, i) => {
           if (i + 1 <= doneIdx && !interactive) return null;
           const fs = u * 2.4;
-          const w = l.text.length * fs * 0.62 + u * 2.4;
+          const w = textWidth(l.text, fs) + u * 2.4;
           return (
             <g key={`lt${i}`} transform={`translate(${l.mid[0]} ${l.mid[1]})`} opacity={i + 1 <= doneIdx ? 0.55 : 1}>
               <rect x={-w / 2} y={-fs * 0.95} width={w} height={fs * 1.7} rx={fs * 0.85} fill="#0a1e3c" stroke={l.walk ? "#7fd3f6" : "#ffb37f"} strokeWidth={u * 0.22} />
@@ -371,6 +492,19 @@ export function CityMap({
             </g>
           );
         })}
+
+        {/* Well-known places first, then the day's own stops on top. */}
+        {placed.map((p, k) => {
+          const c = cands[k];
+          if (!p || c.type !== "mark") return null;
+          return (
+            <g key={`mk${k}`}>
+              <circle cx={c.xy[0]} cy={c.xy[1]} r={u * 0.75} fill="#7fd3f6" stroke="#0a1e3c" strokeWidth={u * 0.3} />
+              {pillLabel(c, p, k)}
+            </g>
+          );
+        })}
+        {placed.map((p, k) => (p && cands[k].type === "stop" ? pillLabel(cands[k], p, k) : null))}
 
         {[...mates].sort((a, b) => Number(a.id === focusId) - Number(b.id === focusId)).map((m) => {
           const r = u * 2.9;
