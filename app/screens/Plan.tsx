@@ -6,7 +6,7 @@ import { Icon } from "../components/Icon";
 import { art, stopIndexFor, useClock, VENUE_ART } from "../lib/day";
 import { legOf, legText, placeStops } from "../lib/geo";
 import { useNav, type PlanView } from "../lib/nav";
-import { boothOf, companyForItem, daySchedule, endOf, focusDate, tripDates } from "../lib/plan";
+import { boothOf, boothOrder, companyForItem, daySchedule, endOf, focusDate, tripDates } from "../lib/plan";
 import { dayStops, googleDayUrl, googleGoUrl, stopInfo, stopOfText, textOf, walking, type Stop, type StopKey } from "../lib/route";
 import { useApp } from "../lib/store";
 import { dow, hhmm, toMinutes } from "../lib/time";
@@ -115,7 +115,7 @@ export function Plan() {
       ) : (
         <>
           <DayBar items={day.items} groups={day.groups} date={d} now={isToday ? clock.minutes : undefined} onPick={(id) => document.getElementById(`it-${id}`)?.scrollIntoView({ block: "center", behavior: "smooth" })} />
-          <Timeline groups={day.groups} stops={day.stops} nowId={nowItem?.id} past={(s) => isToday && endOf(s) <= clock.minutes} openCompany={(id) => nav.open({ kind: "company", id })} />
+          <Timeline items={day.items} groups={day.groups} stops={day.stops} nowId={nowItem?.id} past={(s) => isToday && endOf(s) <= clock.minutes} openCompany={(id) => nav.open({ kind: "company", id })} />
         </>
       )}
     </div>
@@ -188,9 +188,11 @@ function GoogleDay({ mid, stops, title }: { mid?: string; stops: Stop[]; title: 
   );
 }
 
-function Timeline({ groups, stops, nowId, past, openCompany }: { groups: Group[]; stops: Stop[]; nowId?: string; past: (s: ScheduleItem) => boolean; openCompany: (id: string) => void }) {
+function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: ScheduleItem[]; groups: Group[]; stops: Stop[]; nowId?: string; past: (s: ScheduleItem) => boolean; openCompany: (id: string) => void }) {
   const { seed } = useApp();
   const nav = useNav();
+  // Booth visits numbered in the day's order: the same numbers as on the floor plan.
+  const order = useMemo(() => new Map(seed ? boothOrder(seed, items).map((o) => [o.item.id, o.n]) : []), [seed, items]);
   return (
     <ol className="m-0 flex list-none flex-col gap-3 px-3 pt-4">
       {groups.map((g, gi) => {
@@ -240,9 +242,19 @@ function Timeline({ groups, stops, nowId, past, openCompany }: { groups: Group[]
                         <span className="num font-semibold">{s.start}</span>
                         <span className="num text-[0.8rem] text-muted">{hhmm(endOf(s))}</span>
                       </span>
-                      <span className="relative flex w-3 shrink-0 justify-center pt-2">
-                        <i className={`block h-2.5 w-2.5 rounded-full ${now ? "ring-4 ring-ember/25" : ""}`} style={{ background: now ? "#ff7a2f" : KIND_COLOR[kindOf(s)] }} />
-                      </span>
+                      {order.get(s.id) ? (
+                        <span
+                          className={`num flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[0.85rem] font-bold text-white ${now ? "ring-4 ring-ember/25" : ""}`}
+                          style={{ background: now ? "#ff7a2f" : "#0e2f5a" }}
+                          aria-label={`${order.get(s.id)}번째 방문`}
+                        >
+                          {order.get(s.id)}
+                        </span>
+                      ) : (
+                        <span className="relative flex w-7 shrink-0 justify-center pt-2">
+                          <i className={`block h-2.5 w-2.5 rounded-full ${now ? "ring-4 ring-ember/25" : ""}`} style={{ background: now ? "#ff7a2f" : KIND_COLOR[kindOf(s)] }} />
+                        </span>
+                      )}
                       <span className="min-w-0 flex-1">
                         <span className={`block font-bold ${now ? "text-ember" : ""}`}>{s.title}</span>
                         <span className="block text-[0.92rem] text-muted">
@@ -260,6 +272,11 @@ function Timeline({ groups, stops, nowId, past, openCompany }: { groups: Group[]
                       {c && <Icon name="company" size={20} className="mt-1 shrink-0 text-navy/50" />}
                     </>
                   );
+                  const onMap = order.get(s.id) && booth && (
+                    <button onClick={() => nav.showOnMap(booth)} className="btn-secondary mb-3 ml-[5.4rem] inline-flex min-h-[3rem] items-center gap-1.5 rounded-xl px-3.5 text-[0.95rem] font-bold" aria-label={`부스 ${booth} 평면도에서 보기`}>
+                      <Icon name="map" size={16} /> 평면도에서 <span className="num">{order.get(s.id)}</span>번 보기
+                    </button>
+                  );
                   return (
                     <li key={s.id} id={`it-${s.id}`} className={`scroll-mt-24 border-t border-line first:border-0 ${past(s) ? "opacity-50" : ""}`}>
                       {c ? (
@@ -269,6 +286,7 @@ function Timeline({ groups, stops, nowId, past, openCompany }: { groups: Group[]
                       ) : (
                         <div className="flex gap-2 py-3">{body}</div>
                       )}
+                      {onMap}
                     </li>
                   );
                 })}

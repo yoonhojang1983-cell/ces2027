@@ -89,3 +89,17 @@ export function googleWalkUrl(lat: number, lng: number) {
 export function inUS(lat: number, lng: number) {
   return lat > 24.4 && lat < 49.5 && lng > -125 && lng < -66.8;
 }
+
+/**
+ * The day's booth visits in order, numbered 1, 2, 3… — the same numbers on the floor plan, in the
+ * schedule list and in the booth panel.
+ */
+export function boothOrder(seed: Seed, items: ScheduleItem[]) {
+  const out: { n: number; booth: string; item: ScheduleItem; company?: Company }[] = [];
+  for (const s of items) {
+    const b = boothOf(s.place);
+    if (!b || !seed.booths[b]) continue;
+    out.push({ n: out.length + 1, booth: b, item: s, company: companyForItem(seed, s) });
+  }
+  return out;
+}

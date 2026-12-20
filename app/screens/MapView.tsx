@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as RPE } from "
 import { Button, LinkButton, Pill, Section } from "../components/ui";
 import { ago, sendShareOff, shareStatusText } from "../lib/location";
 import { useNav } from "../lib/nav";
-import { allCompanies, boothOf, buildingCenter, daySchedule, focusDate, googleWalkUrl, toLatLng, toXY } from "../lib/plan";
+import { allCompanies, boothOrder, buildingCenter, daySchedule, endOf, focusDate, googleWalkUrl, toLatLng, toXY } from "../lib/plan";
 import { useLiveQuery } from "../lib/live";
 import { db, getKv, setKv } from "../lib/db";
 import { nextCaptureId, saveCapture } from "../lib/sync";
@@ -10,7 +10,7 @@ import { haptic } from "../lib/haptic";
 import { toast } from "../components/ui";
 import type { Company } from "../lib/types";
 import { useApp } from "../lib/store";
-import { lvNow } from "../lib/time";
+import { hhmm, lvNow } from "../lib/time";
 import { useWakeLock } from "../lib/wake";
 
 type View = { x: number; y: number; w: number; h: number };
@@ -45,8 +45,8 @@ export function MapView({ date }: { date?: string } = {}) {
     const n = lvNow();
     const f = date ? { date } : focusDate(seed, n.date, n.year);
     const items = daySchedule(seed, me.team, f.date);
-    const booths = items.map((s) => boothOf(s.place)).filter((b): b is string => !!b && !!seed.booths[b]);
-    return { date: f.date, booths, routes: seed.routes[`${f.date}${me.team}조`] ?? [] };
+    const order = boothOrder(seed, items);
+    return { date: f.date, order, booths: order.map((o) => o.booth), routes: seed.routes[`${f.date}${me.team}조`] ?? [] };
   }, [seed, me, date]);
 
   // Open on the hall of the day's first booth, not the city, unless another screen asked for a place.
@@ -361,18 +361,87 @@ export function MapView({ date }: { date?: string } = {}) {
                     </g>
                   );
                 })}
-                {today?.booths.map((b, i) => {
-                  const v = seed!.booths[b];
-                  if (v[2] !== layer) return null;
-                  return (
-                    <g key={`${b}:${i}`} onClick={() => setFocus(b)}>
-                      <circle cx={v[0]} cy={v[1]} r={unit * 1.5} fill={visits[b] ? "#12805c" : "#0e2f5a"} stroke="#fff" strokeWidth={unit * 0.3} />
-                      <text x={v[0]} y={v[1] + unit * 0.65} fontSize={unit * 1.8} textAnchor="middle" fill="#fff" fontWeight={700}>
-                        {i + 1}
-                      </text>
-                    </g>
-                  );
-                })}
+                {/* The day's visits: order number inside the booth, company name beside it. */}
+                {(() => {
+                  const r = unit * 2.9;
+                  const fs = unit * 3.3;
+                  const bb = base.halls[layer]?.bbox;
+                  // Names only once zoomed in, so they do not pile up over the whole hall.
+                  const named = !bb || view.w < (bb[2] - bb[0]) * 0.6;
+                  // Visits at the same booth share one marker ("5·6").
+                  const here: { booth: string; ns: number[]; names: string[] }[] = [];
+                  for (const o of today?.order ?? []) {
+                    if (seed!.booths[o.booth][2] !== layer) continue;
+                    const nm = o.company?.name ?? o.item.title;
+                    const g = here.find((x) => x.booth === o.booth);
+                    if (g) {
+                      g.ns.push(o.n);
+                      if (!g.names.includes(nm)) g.names.push(nm);
+                    } else here.push({ booth: o.booth, ns: [o.n], names: [nm] });
+                  }
+                  // Greedy label placement: right, left, below, above; skip the name if all collide.
+                  const half = (o: (typeof here)[number]) => {
+                    const t = o.ns.join(",");
+                    return t.length > 1 ? r * (0.5 + t.length * 0.4) : r;
+                  };
+                  const boxes: [number, number, number, number][] = here.map((o) => {
+                    const v = seed!.booths[o.booth];
+                    return [v[0] - half(o), v[1] - r, v[0] + half(o), v[1] + r];
+                  });
+                  const hit = (a: [number, number, number, number]) => boxes.some((b) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1]);
+                  const labels = here.map((o) => {
+                    if (!named) return null;
+                    const v = seed!.booths[o.booth];
+                    const first = o.names[0].length > 18 ? o.names[0].slice(0, 17) + "…" : o.names[0];
+                    const name = o.names.length > 1 ? `${first} 외 ${o.names.length - 1}개사` : first;
+                    const pad = unit * 0.7;
+                    const w = [...name].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e80 ? 1 : 0.7), 0) * fs + pad * 2;
+                    const h = fs * 1.25 + pad;
+                    const g = unit * 0.9;
+                    const hw = half(o);
+                    const tries: [number, number, "start" | "end" | "middle"][] = [
+                      [v[0] + hw + g, v[1], "start"],
+                      [v[0] - hw - g, v[1], "end"],
+                      [v[0], v[1] + r + g + h / 2, "middle"],
+                      [v[0], v[1] - r - g - h / 2, "middle"],
+                    ];
+                    for (const [x, y, anchor] of tries) {
+                      const x0 = anchor === "start" ? x : anchor === "end" ? x - w : x - w / 2;
+                      const box: [number, number, number, number] = [x0, y - h / 2, x0 + w, y + h / 2];
+                      const inside = box[0] >= view.x && box[2] <= view.x + view.w && box[1] >= view.y && box[3] <= view.y + view.h;
+                      if (inside && !hit(box)) {
+                        boxes.push(box);
+                        return { x: anchor === "start" ? x + pad : anchor === "end" ? x - pad : x, y: y + fs * 0.35, anchor, name };
+                      }
+                    }
+                    return null;
+                  });
+                  return here.map((o, i) => {
+                    const v = seed!.booths[o.booth];
+                    const l = labels[i];
+                    const tag = o.ns.join(",");
+                    const rw = half(o);
+                    return (
+                      <g
+                        key={o.booth}
+                        onClick={() => {
+                          setPick(null);
+                          setFocus(o.booth);
+                        }}
+                      >
+                        <rect x={v[0] - rw} y={v[1] - r} width={rw * 2} height={r * 2} rx={r} fill={visits[o.booth] ? "#12805c" : "#0e2f5a"} stroke="#fff" strokeWidth={r * 0.18} />
+                        <text x={v[0]} y={v[1] + r * 0.4} fontSize={r * 1.15} textAnchor="middle" fill="#fff" fontWeight={800} fontFamily="Sora, Pretendard, sans-serif">
+                          {tag}
+                        </text>
+                        {l && (
+                          <text x={l.x} y={l.y} textAnchor={l.anchor} fontSize={fs} fontWeight={700} fill="#0b1b33" paintOrder="stroke" stroke="#fff" strokeWidth={unit * 1.1} strokeLinejoin="round">
+                            {l.name}
+                          </text>
+                        )}
+                      </g>
+                    );
+                  });
+                })()}
                 {pick &&
                   pick.layer === layer &&
                   (() => {
@@ -449,6 +518,7 @@ export function MapView({ date }: { date?: string } = {}) {
         const name = pick?.name ?? focusBooth?.[5] ?? "";
         const p = planned.get(num.toUpperCase());
         const visited = !!visits[num];
+        const ords = today?.order.filter((o) => o.booth === num.toUpperCase()) ?? [];
         const pt = pick ?? (focusBooth ? { x: focusBooth[0], y: focusBooth[1] } : null);
         const ll = pt && base ? toLatLng(base, pt.x, pt.y) : focusLL;
         return (
@@ -458,6 +528,12 @@ export function MapView({ date }: { date?: string } = {}) {
                 <p className="num m-0 text-[0.9rem] font-semibold text-muted">부스 {num}</p>
                 <p className="m-0 text-[1.2rem] font-bold leading-snug">{p?.c.name ?? name}</p>
                 <p className="m-0 mt-1 flex flex-wrap gap-1.5 text-[0.88rem]">
+                  {ords.map((ord) => (
+                    <span key={ord.n} className="num rounded-full bg-navy px-2.5 py-0.5 font-bold text-white">
+                      {ord.n}번째 방문 · {ord.item.start}–{hhmm(endOf(ord.item))}
+                      {ords.length > 1 && ord.company ? ` · ${ord.company.name}` : ""}
+                    </span>
+                  ))}
                   {p ? (
                     <span className="rounded-full bg-navy px-2.5 py-0.5 font-semibold text-white">{p.c.status === "테크투어" ? `테크투어 · ${p.c.date}` : `${p.c.team}조 방문 계획 · ${p.c.date}`}</span>
                   ) : (
@@ -501,24 +577,84 @@ export function MapView({ date }: { date?: string } = {}) {
         (() => {
           // This hall's planned booths and the ones marked visited, as a list to jump from.
           const rows = [...planned.entries()]
-            .filter(([b]) => seed!.booths[b][2] === layer)
+            .filter(([b]) => seed!.booths[b][2] === layer && !today?.booths.includes(b))
             .sort((x, y) => Number(y[1].mine) - Number(x[1].mine) || String(x[1].c.date).localeCompare(String(y[1].c.date)));
           const extra = Object.entries(visits).filter(([b, v]) => v.layer === layer && !planned.has(b));
-          if (!rows.length && !extra.length) return null;
-          const open = (b: string, name: string) => {
+          const dayList = today?.order ?? [];
+          if (!rows.length && !extra.length && !dayList.length) return null;
+          const open = (b: string, name: string, at = layer) => {
+            if (at !== layer) {
+              // The frame effect resets the view on a hall change; focus makes it zoom to the booth instead.
+              setLayer(at);
+              setFocus(b);
+              const v0 = seed!.booths[b];
+              if (v0) setPick({ num: b, name, x: v0[0], y: v0[1], layer: at });
+              svgRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+              return;
+            }
+            const fr = base.halls[at]?.bbox;
             const v = seed!.booths[b] ?? null;
-            const d = base.dir?.[layer]?.find((y) => y[0] === b);
+            const d = base.dir?.[at]?.find((y) => y[0] === b);
             const x = v ? v[0] : d?.[2];
             const y = v ? v[1] : d?.[3];
             if (x === undefined || y === undefined) return;
             setFocus(undefined);
-            setPick({ num: b, name, x, y, layer });
-            const w = frame.w / 3;
-            setView({ x: x - w / 2, y: y - (w * frame.h) / frame.w / 2, w, h: (w * frame.h) / frame.w });
+            setPick({ num: b, name, x, y, layer: at });
+            const fw = fr ? fr[2] - fr[0] : frame.w;
+            const fh = fr ? fr[3] - fr[1] : frame.h;
+            const w = Math.max(fw, fh) / 3.2;
+            const h = (w * frame.h) / frame.w;
+            setView({ x: x - w / 2, y: y - h / 2, w, h });
+            svgRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
           };
+          const hallName = (k: string) => base.halls[k]?.name ?? k;
           return (
-            <section aria-label="이 홀의 부스 목록" className="rounded-[22px] bg-white px-4 py-2 card-edge">
-              <h3 className="m-0 py-2 text-[1rem] font-bold">이 홀에서 갈 곳</h3>
+            <>
+            {dayList.length > 0 && (
+              <section aria-label="방문 순서" className="card px-4 py-2">
+                <h3 className="m-0 flex items-baseline justify-between py-2 text-[1rem] font-bold">
+                  <span>
+                    <span className="num">{today!.date}</span> 방문 순서
+                  </span>
+                  <span className="text-[0.85rem] font-semibold text-muted">
+                    방문 <span className="num">{dayList.length}</span>건
+                  </span>
+                </h3>
+                <ol className="m-0 list-none p-0">
+                  {dayList.map((o) => {
+                    const at = seed!.booths[o.booth][2];
+                    const here = at === layer;
+                    const c = o.company;
+                    return (
+                      <li key={`${o.booth}:${o.n}`} className="border-t border-line first:border-0">
+                        <div className="flex gap-3 py-3">
+                          <span className={`num flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[0.95rem] font-bold text-white ${visits[o.booth] ? "bg-[#12805c]" : "bg-navy"}`}>{o.n}</span>
+                          <button onClick={() => open(o.booth, c?.name ?? o.item.title, at)} className="min-w-0 flex-1 text-left" aria-label={`${o.n}번째 방문 ${c?.name ?? o.item.title}, 부스 ${o.booth}, 평면도에서 보기`}>
+                            <b className="block leading-snug">{c?.name ?? o.item.title}</b>
+                            <span className="num block text-[0.95rem] text-muted">
+                              {o.item.start}–{hhmm(endOf(o.item))}
+                              <span className="block">
+                                부스 {o.booth} · {hallName(at)}
+                                {!here && <b className="ml-1 font-semibold text-navy">(다른 홀)</b>}
+                              </span>
+                            </span>
+                            {(c?.short || c?.product) && <span className="mt-0.5 block text-[0.92rem] leading-snug">{c.short || c.product}</span>}
+                          </button>
+                          {c && (
+                            <button onClick={() => nav.open({ kind: "company", id: c.id })} className="btn-secondary min-h-[3rem] shrink-0 self-center rounded-xl px-3 text-[0.95rem] font-bold">
+                              기업 정보
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </section>
+            )}
+            {(rows.length > 0 || extra.length > 0) && (
+            <section aria-label="이 홀의 다른 부스" className="rounded-[22px] bg-white px-4 py-2 card-edge">
+              <h3 className="m-0 py-2 text-[1rem] font-bold">이 홀의 다른 계획·방문한 곳</h3>
               <ul className="m-0 list-none p-0">
                 {rows.map(([b, p]) => (
                   <li key={b} className="border-t border-line first:border-0">
@@ -546,20 +682,22 @@ export function MapView({ date }: { date?: string } = {}) {
                 ))}
               </ul>
             </section>
+            )}
+            </>
           );
         })()}
 
       {layer !== "city" && (
         <div className="rounded-[20px] bg-white px-4 py-3 text-[0.92rem] card-edge">
           <ul className="m-0 grid list-none grid-cols-2 gap-x-3 gap-y-2 p-0">
-            <li className="flex items-center gap-2"><i className="inline-block h-4 w-6 rounded-[3px] border-[2.5px] border-[#ff7a2f] bg-[#ffd9bf]" />오늘 갈 부스(번호 순)</li>
+            <li className="flex items-center gap-2"><i className="num inline-flex h-6 w-6 items-center justify-center rounded-full bg-navy text-[0.85rem] font-bold not-italic text-white">1</i>방문 순서(같은 부스는 5,6)</li>
             <li className="flex items-center gap-2"><i className="inline-block h-4 w-6 rounded-[3px] border-[2.5px] border-[#12805c] bg-[#cdeedd]" />방문한 부스</li>
             <li className="flex items-center gap-2"><i className="inline-block h-4 w-6 rounded-[3px] border-[2.5px] border-navy bg-[#d7e4f5]" />우리 조 다른 날</li>
             <li className="flex items-center gap-2"><i className="inline-block h-4 w-6 rounded-[3px] border-2 border-dashed border-[#6f86a6] bg-white" />다른 조 계획</li>
             <li className="flex items-center gap-2"><Pill tone="ok">WC</Pill>화장실</li>
             <li className="flex items-center gap-2"><i className="inline-block h-3 w-3 rounded-full bg-alert" />출구</li>
           </ul>
-          <p className="m-0 mt-2 text-muted">아무 부스나 누르면 기업 이름이 나와요. 들른 곳은 '방문했어요'로 남겨요.</p>
+          <p className="m-0 mt-2 text-muted">확대하면 번호 옆에 기업 이름이 보여요. 아무 부스나 누르면 기업 이름이 나와요. 들른 곳은 '방문했어요'로 남겨요.</p>
         </div>
       )}
 
