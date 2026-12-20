@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CityMap } from "../components/CityMap";
 import { Icon } from "../components/Icon";
+import { toast } from "../components/ui";
 import { art, stopIndexFor, useClock, VENUE_ART, venueLogo } from "../lib/day";
 import { legOf, legText, placeStops } from "../lib/geo";
 import { useNav, type PlanView } from "../lib/nav";
@@ -11,7 +12,7 @@ import { dayStops, googleDayUrl, googleGoUrl, stopInfo, stopOfText, textOf, walk
 import { useApp } from "../lib/store";
 import { dow, hhmm, lvNow, toMinutes } from "../lib/time";
 import type { ScheduleItem } from "../lib/types";
-import { CHECK_KINDS, useChecks, useTeamChecks } from "../lib/checkins";
+import { CHECK_KINDS, useChecks, useTeamArrival } from "../lib/checkins";
 import { changeText } from "../lib/edits";
 import { MapView } from "./MapView";
 
@@ -250,7 +251,7 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
   // Booth visits numbered in the day's order: the same numbers as on the floor plan.
   const order = useMemo(() => new Map(seed ? boothOrder(seed, items).map((o) => [o.item.id, o.n]) : []), [seed, items]);
   const { checks, check, undo } = useChecks();
-  const team = useTeamChecks(checks);
+  const arrival = useTeamArrival(checks);
   const { memberName, me } = useApp();
   return (
     <ol className="gut m-0 flex list-none flex-col gap-3 pt-4 lg:px-0">
@@ -332,9 +333,10 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
                               <span key="p">{s.place}</span>
                             ) : null,
                             s.minutes ? <span key="m" className="num">{s.minutes}분</span> : null,
-                            CHECK_KINDS.has(s.kind) && team(s.id).arrived > 0 ? (
-                              <span key="t" className="font-semibold text-ok" title={team(s.id).members.map((m) => memberName(m)).join(", ")}>
-                                {me?.team}조 <span className="num">{team(s.id).arrived}/{team(s.id).of}</span> 도착
+                            // Who checked the team in, when it was someone else (the team moves together).
+                            CHECK_KINDS.has(s.kind) && arrival(s.id) && arrival(s.id)!.by !== me?.id ? (
+                              <span key="w" className="font-semibold text-ok">
+                                {memberName(arrival(s.id)!.by).split(" ")[0]}님이 {me?.team}조 도착 알림
                               </span>
                             ) : null,
                           ]
@@ -360,21 +362,31 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
                       {c && <Icon name="company" size={20} className="mt-1 shrink-0 text-navy/50" />}
                     </>
                   );
-                  const mine = checks[s.id];
+                  const arr = arrival(s.id);
                   const canCheck = CHECK_KINDS.has(s.kind);
                   const onMap = (
                     <div className="mb-3.5 flex flex-wrap items-center gap-1.5 sm:ml-[3.9rem] md:gap-2">
                       {canCheck &&
-                        (mine?.arrive ? (
-                          <button
-                            onClick={() => {
-                              if (window.confirm(`${s.title} 도착 체크인을 취소할까요?`)) void undo(s);
-                            }}
-                            className="press-flat inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-full bg-[#e3f4ea] px-2.5 text-[0.86rem] font-bold text-ok ring-1 ring-inset ring-ok/20"
-                            aria-label={`${s.title} 도착 ${hhmm(lvNow(mine.arrive).minutes)}. 누르면 취소`}
-                          >
-                            <Icon name="check" size={15} /> 도착 <span className="num">{hhmm(lvNow(mine.arrive).minutes)}</span>
-                          </button>
+                        (arr ? (
+                          arr.mine ? (
+                            <button
+                              onClick={() => {
+                                if (window.confirm(`${s.title} 도착 체크인을 취소할까요? 다른 조원이 체크인하지 않았다면 조 전체의 도착 표시가 함께 사라져요.`)) void undo(s);
+                              }}
+                              className="press-flat inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-full bg-[#e3f4ea] px-2.5 text-[0.86rem] font-bold text-ok ring-1 ring-inset ring-ok/20"
+                              aria-label={`${me?.team}조 도착 ${hhmm(lvNow(arr.at).minutes)}. 누르면 취소`}
+                            >
+                              <Icon name="check" size={15} /> 도착 <span className="num">{hhmm(lvNow(arr.at).minutes)}</span>
+                            </button>
+                          ) : (
+                            // A teammate checked the team in: only that teammate can take it back.
+                            <button
+                              onClick={() => toast(`${memberName(arr.by).split(" ")[0]}님이 남긴 도착이에요. 취소는 ${memberName(arr.by).split(" ")[0]}님 휴대폰에서 할 수 있어요.`)}
+                              className="press-flat inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-full bg-[#e3f4ea] px-2.5 text-[0.86rem] font-bold text-ok"
+                            >
+                              <Icon name="check" size={15} /> 도착 <span className="num">{hhmm(lvNow(arr.at).minutes)}</span>
+                            </button>
+                          )
                         ) : (
                           <button onClick={() => check(s, "arrive")} className="btn-ember inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[0.86rem] font-bold" aria-label={`${s.title} 도착 체크인`}>
                             <Icon name="flag" size={15} /> 도착 체크인

@@ -17,7 +17,7 @@ import { dateLabel, dow, hhmm, lastShuttle, lvNow, nowMs, spanText, toMinutes } 
 import type { News, ScheduleItem, Seed, MapBase, Member } from "../lib/types";
 import { sendSentence } from "./Summary";
 import { useWakeLock } from "../lib/wake";
-import { useChecks } from "../lib/checkins";
+import { useChecks, useTeamArrival } from "../lib/checkins";
 
 const VISIT = new Set(["방문", "필수", "투어"]);
 
@@ -133,6 +133,7 @@ function Field({ day }: { day: Day }) {
   const { view, clock } = day;
   const v = view!;
   const { checks, check } = useChecks();
+  const arrival = useTeamArrival(checks);
   const { mates } = useEveryone();
   const stops = useMemo(() => (base && seed ? placeStops(base, seed, v.stops) : []), [base, seed, v.stops]);
   const main = v.now ?? v.next;
@@ -231,14 +232,21 @@ function Field({ day }: { day: Day }) {
 
             {!v.preview &&
               VISIT.has(main.kind) &&
-              (!checks[main.id]?.arrive ? (
+              (!arrival(main.id) ? (
                 <Button big tone="ember" className="mt-4 w-full" onClick={() => check(main, "arrive")}>
                   도착했어요
                 </Button>
-              ) : !checks[main.id]?.leave ? (
-                <Button big className="mt-4 w-full" onClick={() => check(main, "leave")}>
-                  방문 끝났어요
-                </Button>
+              ) : !arrival(main.id)!.left ? (
+                <>
+                  {arrival(main.id)!.by !== me!.id && (
+                    <p className="m-0 mt-4 text-center text-[0.92rem] font-semibold text-ok">
+                      {memberName(arrival(main.id)!.by).split(" ")[0]}님이 <span className="num">{hhmm(lvNow(arrival(main.id)!.at).minutes)}</span>에 {me!.team}조 도착을 알렸어요
+                    </p>
+                  )}
+                  <Button big className="mt-2 w-full" onClick={() => check(main, "leave")}>
+                    방문 끝났어요
+                  </Button>
+                </>
               ) : (
                 <p className="m-0 mt-4 rounded-2xl bg-paper p-3 text-center font-bold text-ok">방문을 마쳤어요</p>
               ))}
@@ -365,13 +373,14 @@ function Review({ day }: { day: Day }) {
   const { mates } = useMates();
   const v = day.view!;
   const { checks } = useChecks();
+  const arrival = useTeamArrival(checks);
   const stops = useMemo(() => (base && seed ? placeStops(base, seed, v.stops) : []), [base, seed, v.stops]);
   // From local (Las Vegas) midnight of the day shown.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const since = useMemo(() => Math.floor((nowMs() - day.clock.minutes * 60_000) / 60_000) * 60_000, [day.clock.date]);
   const today = useLiveQuery(() => db.captures.where("createdAt").above(since).filter((c) => !c.deletedAt).toArray(), [since]) ?? [];
   const visits = v.items.filter((s) => VISIT.has(s.kind));
-  const done = visits.filter((s) => checks[s.id]?.arrive).length;
+  const done = visits.filter((s) => arrival(s.id)).length;
   const dates = tripDates(seed!);
   const tomorrow = dates[dates.indexOf(v.date) + 1];
   const nextItems = tomorrow ? daySchedule(seed!, me!.team, tomorrow).slice(0, 3) : [];
@@ -421,7 +430,7 @@ function Review({ day }: { day: Day }) {
                     <button onClick={() => c && nav.open({ kind: "company", id: c.id })} className="min-w-0 flex-1 text-left">
                       <span className="block truncate font-bold">{s.title}</span>
                       <span className="block text-[0.9rem]">
-                        <span className={checks[s.id]?.arrive ? "font-semibold text-[#12805c]" : "text-muted"}>{checks[s.id]?.arrive ? "방문 완료" : "방문 표시 없음"}</span>
+                        <span className={arrival(s.id) ? "font-semibold text-[#12805c]" : "text-muted"}>{arrival(s.id) ? "방문 완료" : "방문 표시 없음"}</span>
                         <span className="text-muted"> · </span>
                         <span className={n ? "text-muted" : "font-semibold text-[#c94d00]"}>{n ? `기록 ${n}건` : "기록 없음"}</span>
                       </span>
@@ -515,21 +524,33 @@ function useEveryone() {
     const items = new Map([...(planSeed?.schedule ?? []), ...seed.schedule].map((s) => [s.id, s]));
     // My own check-ins count at once, before the relay has them.
     const rows = [
-      ...(news?.checkins ?? []).filter((c) => c.member !== me.id),
-      ...Object.entries(checks).map(([schedule, c]) => ({ member: me.id, schedule, arrive: c.arrive, title: undefined, place: undefined })),
+      ...(news?.checkins ?? []).filter((c) => !(c.member === me.id && c.schedule in checks)),
+      ...Object.entries(checks).map(([schedule, c]) => ({ member: me.id, schedule, arrive: c.arrive, title: undefined as string | undefined, place: undefined as string | undefined })),
     ];
     const people = seed.members.map((m) => {
       const live = list.find((l) => l.id === m.id);
       // Only today's check-ins (Las Vegas date): yesterday's building says nothing about now.
-      const last = rows
-        .filter((c) => c.member === m.id && c.arrive && c.arrive <= now + 60_000 && lvNow(c.arrive).date === today)
-        .sort((a, b) => b.arrive! - a.arrive!)[0];
-      // The name and place the member saw when checking in (their team may have changed the item).
-      const known = last ? items.get(last.schedule) : undefined;
-      const item = last && (known || last.title) ? { ...(known ?? { id: last.schedule, date: today, team: m.team, start: "", minutes: 0, kind: "방문", note: "" }), title: last.title || known?.title || "", place: last.place || known?.place || "" } as ScheduleItem : undefined;
-      const key = item ? stopOfText(textOf(item), null) : null;
-      const xy = key && key !== "same" ? stopXY(base, seed, key) : item && /LVCC/i.test(item.place) ? stopXY(base, seed, "lvcc") : undefined;
-      return { m, me: m.id === me.id, live, check: last && item ? { at: last.arrive!, item, xy } : undefined };
+      // Teams move together: any teammate's check-in today places the whole team.
+      const mates = new Set(seed.members.filter((x) => x.team === m.team).map((x) => x.id));
+      const todays = rows
+        .filter((c) => mates.has(c.member) && c.arrive && c.arrive <= now + 5 * 60_000 && lvNow(c.arrive).date === today)
+        .sort((a, b) => b.arrive! - a.arrive!);
+      // The latest check-in whose building the map knows (an unknown place falls back to the one before).
+      let found: { at: number; item: ScheduleItem; xy?: [number, number]; by: string } | undefined;
+      for (const last of todays) {
+        // The name and place the member saw when checking in (their team may have changed the item).
+        const known = items.get(last.schedule);
+        if (!known && !last.title) continue;
+        const item = { ...(known ?? { id: last.schedule, date: today, team: m.team, start: "", minutes: 0, kind: "방문", note: "" }), title: last.title || known?.title || "", place: last.place || known?.place || "" } as ScheduleItem;
+        const key = stopOfText(textOf(item), null);
+        const xy = key && key !== "same" ? stopXY(base, seed, key) : /LVCC/i.test(item.place) ? stopXY(base, seed, "lvcc") : undefined;
+        found ??= { at: last.arrive!, item, xy, by: last.member };
+        if (xy) {
+          found = { at: last.arrive!, item, xy, by: last.member };
+          break;
+        }
+      }
+      return { m, me: m.id === me.id, live, check: found };
     });
     // Several people checked in at one building: spread their tags in a small ring.
     const seen = new Map<string, number>();
@@ -555,7 +576,7 @@ function useEveryone() {
 export function MatesSheet({ onClose, focus: first }: { onClose: () => void; focus?: string }) {
   const [focus, setFocus] = useState<string | undefined>(first);
   const mapBox = useRef<HTMLDivElement>(null);
-  const { base, seed, settings, setSettings, me } = useApp();
+  const { base, seed, settings, setSettings, me, memberName } = useApp();
   const nav = useNav();
   const day = useDay();
   const { list } = useMates();
@@ -588,7 +609,7 @@ export function MatesSheet({ onClose, focus: first }: { onClose: () => void; foc
             <i className="inline-block h-3 w-3 rounded-full ring-2 ring-white ring-offset-0 bg-muted/60" /> 원: 실시간 위치
           </span>
           <span className="flex items-center gap-1.5">
-            <i className="inline-block h-3 w-3 rounded-[3px] border border-dashed border-muted bg-muted/30" /> 네모: 마지막 체크인 건물
+            <i className="inline-block h-3 w-3 rounded-[3px] border border-dashed border-muted bg-muted/30" /> 네모: 조가 마지막으로 체크인한 건물
           </span>
         </p>
 
@@ -606,7 +627,7 @@ export function MatesSheet({ onClose, focus: first }: { onClose: () => void; foc
                   const where = p.live
                     ? `실시간 위치 · ${ago(p.live.at)}${gap && gap.m >= 30 ? ` · 나와 직선 ${gap.m < 1000 ? `${gap.m}m` : `${(gap.m / 1000).toFixed(1)}km`}` : gap ? " · 바로 근처" : ""}`
                     : p.check
-                      ? `체크인 ${hhmm(lvNow(p.check.at).minutes)} · ${p.check.item.title} (${p.check.item.place.replace(/\s*\d{4,6}\s*$/, "")})`
+                      ? `${p.check.by === p.m.id ? "체크인" : `${p.check.by === me.id ? "내가" : `${memberName(p.check.by).split(" ")[0]}님이`} 조 도착 알림`} ${hhmm(lvNow(p.check.at).minutes)} · ${p.check.item.title} (${p.check.item.place.replace(/\s*\d{4,6}\s*$/, "")})`
                       : "아직 위치·체크인이 없어요";
                   const canShow = !!(p.live || p.check?.xy);
                   return (
@@ -640,7 +661,7 @@ export function MatesSheet({ onClose, focus: first }: { onClose: () => void; foc
 
         {!settings.share && (
           <div className="rounded-[22px] bg-white p-5 card-edge">
-            <p className="m-0 mb-3">위치 공유를 켜면 원(실시간)으로 보여요. 켜지 않아도 일정에서 [도착 체크인]을 누르면 그 건물에 네모로 보여요. 위치는 30분이 지나면 지워지고, 출장 기간(1/5~1/9)에 미국 안에서만 보내요.</p>
+            <p className="m-0 mb-3">위치 공유를 켜면 원(실시간)으로 보여요. 켜지 않아도 조원 한 명이 일정에서 [도착 체크인]을 누르면 그 조 모두가 그 건물에 네모로 보여요. 위치는 30분이 지나면 지워지고, 출장 기간(1/5~1/9)에 미국 안에서만 보내요.</p>
             <Button className="w-full" onClick={() => setSettings({ share: true, shareMode: "24h", sharePaused: false, shareSince: Date.now() })}>
               위치 공유 켜기
             </Button>
