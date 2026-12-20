@@ -1,6 +1,6 @@
 // The schedule as places: pick a day, see its route (our map or the delegation's Google My Maps),
 // then the day's items grouped by the building they happen in.
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CityMap } from "../components/CityMap";
 import { Icon } from "../components/Icon";
 import { art, stopIndexFor, useClock, VENUE_ART, venueLogo } from "../lib/day";
@@ -305,7 +305,7 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
 
 // What kind of time a schedule item is, and its colour on the day bar.
 type Kind = "visit" | "must" | "tour" | "meal" | "move" | "other";
-const KIND_COLOR: Record<Kind, string> = { must: "#ff7a2f", visit: "#0e2f5a", tour: "#2f7fe0", meal: "#d9a441", move: "#b9c6d6", other: "#8fa3bb" };
+const KIND_COLOR: Record<Kind, string> = { must: "#ff7a2f", visit: "#0e2f5a", tour: "#2f7fe0", meal: "#c8932b", move: "#b9c6d6", other: "#71849e" };
 const KIND_LABEL: Record<Kind, string> = { must: "필수", visit: "기업 방문", tour: "테크투어", meal: "식사", move: "이동", other: "정리" };
 function kindOf(s: ScheduleItem): Kind {
   if (s.kind === "필수") return "must";
@@ -341,22 +341,79 @@ function spanKo(min: number) {
   return h && m ? `${h}시간 ${m}분` : h ? `${h}시간` : `${m}분`;
 }
 
+/** Width of a box, tracked as it changes; a callback ref, so it also works when the box mounts later. */
+function useWidth() {
+  const [w, setW] = useState(0);
+  const ro = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((el: HTMLDivElement | null) => {
+    ro.current?.disconnect();
+    ro.current = null;
+    if (!el) return;
+    setW(el.getBoundingClientRect().width);
+    ro.current = new ResizeObserver(([e]) => setW(e.contentRect.width));
+    ro.current.observe(el);
+  }, []);
+  return [ref, w] as const;
+}
+// Text width with the real font when a canvas is available, else a rough guess (Hangul ~1 em, Latin ~0.62 em).
+let measureCtx: CanvasRenderingContext2D | null | undefined;
+function textW(t: string, fs: number) {
+  if (measureCtx === undefined) measureCtx = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
+  if (measureCtx) {
+    const family = getComputedStyle(document.body).fontFamily || "sans-serif";
+    measureCtx.font = `700 ${fs}px ${family}`;
+    return measureCtx.measureText(t).width * 1.04;
+  }
+  return [...t].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e80 ? 1 : 0.62), 0) * fs;
+}
 /**
- * The day at a glance, read top to bottom: where we are (buildings), what we do there (kinds of time),
- * and the clock. Back-to-back items of the same kind are merged into one block, so the bar stays readable.
+ * Place labels on up to `rows` lines without overlap. Higher weight goes first; each label tries its
+ * candidate x positions on row 0, then row 1… A label wider than the track, or with no room, is hidden (row -1).
+ */
+function place(items: { xs: number[]; w: number; weight: number }[], rows: number, W: number, gap = 6) {
+  const taken: [number, number][][] = Array.from({ length: rows }, () => []);
+  const out = items.map(() => ({ row: -1, x: 0 }));
+  const order = items.map((_, i) => i).sort((a, b) => items[b].weight - items[a].weight);
+  for (const i of order) {
+    const it = items[i];
+    if (it.weight < 0 || it.w > W) continue;
+    done: for (let r = 0; r < rows; r++) {
+      for (const x0 of it.xs) {
+        const x = Math.max(0, Math.min(x0, W - it.w));
+        if (taken[r].every(([a, b]) => x + it.w + gap <= a || x >= b + gap)) {
+          taken[r].push([x, x + it.w]);
+          out[i] = { row: r, x };
+          break done;
+        }
+      }
+    }
+  }
+  return out;
+}
+// Label colours dark enough to read on white (4.5:1); bar colours stay as the legend shows them.
+const KIND_INK: Record<Kind, string> = { must: "#c2490d", visit: "#0e2f5a", tour: "#1b63c2", meal: "#8a6110", move: "#4d5d73", other: "#4d5d73" };
+const MOVE_FILL = "repeating-linear-gradient(90deg, #8293aa 0 5px, transparent 5px 8px)";
+const fillOf = (k: Kind) => (k === "move" ? MOVE_FILL : KIND_COLOR[k]);
+
+/**
+ * The day at a glance as a light timeline, read top to bottom: where we are (a line per building,
+ * its name above), what we do (thin bars, names below), and the clock. Names are never cut: one that
+ * has no room moves to a second line, or is left to the detailed list underneath. Visits and must-dos
+ * always try to keep their name, however short.
  */
 function DayBar({ items, groups, date, now, onPick }: { items: ScheduleItem[]; groups: Group[]; date: string; now?: number; onPick: (id: string) => void }) {
+  const [box, W] = useWidth();
   if (!items.length) return null;
-  const first = toMinutes(items[0].start);
+  const first = Math.min(...items.map((s) => toMinutes(s.start)));
   const last = Math.max(...items.map(endOf));
   const from = Math.floor(first / 60) * 60;
   const to = Math.ceil(last / 60) * 60;
   const span = Math.max(60, to - from);
-  const pct = (m: number) => `${((Math.min(to, Math.max(from, m)) - from) / span) * 100}%`;
-  const wide = (a: number, b: number) => ((b - a) / span) * 100;
+  const X = (m: number) => ((Math.min(to, Math.max(from, m)) - from) / span) * W;
   const step = span > 9 * 60 ? 120 : 60;
   const hours: number[] = [];
-  for (let h = Math.ceil(from / step) * step; h <= to; h += step) hours.push(h);
+  for (let h = from; h <= to; h += step) hours.push(h);
+  if (hours[hours.length - 1] !== to) hours.push(to);
 
   // Runs of the same kind.
   const runs: { kind: Kind; a: number; b: number; n: number; id: string }[] = [];
@@ -370,84 +427,174 @@ function DayBar({ items, groups, date, now, onPick }: { items: ScheduleItem[]; g
       r.n += 1;
     } else runs.push({ kind: k, a, b, n: 1, id: s.id });
   }
-  // Buildings.
-  const places = groups.map((g) => ({ key: g.stop.key, a: toMinutes(g.items[0].start), b: Math.max(...g.items.map(endOf)) }));
+  const places = groups
+    .filter((g) => g.items.length)
+    .map((g) => ({ key: g.stop.key, a: Math.min(...g.items.map((s) => toMinutes(s.start))), b: Math.max(...g.items.map(endOf)) }));
   const totals = (Object.keys(KIND_LABEL) as Kind[])
     .map((k) => ({ k, min: items.filter((s) => kindOf(s) === k).reduce((a, s) => a + lenOf(s), 0) }))
     .filter((x) => x.min > 0);
   const visits = items.filter((s) => s.kind === "방문").length;
   const nowIn = now !== undefined && now >= from && now <= to;
+  // What is happening now, in words, so the now line need not be read off the bars.
+  const nowItem = nowIn ? items.find((s) => toMinutes(s.start) <= now! && now! < endOf(s)) : undefined;
+  const nextItem = nowIn && !nowItem ? items.find((s) => toMinutes(s.start) > now!) : undefined;
+  const nowPlace = nowIn ? places.find((p) => p.a <= now! && now! < p.b) : undefined;
+
+  // Place names sit above the line; long stays first; a name on the upper row gets a thin leader down.
+  const PF = 14;
+  const PR = 20;
+  const placeLab = places.map((p) => {
+    const t = STOP_SHORT[p.key] ?? p.key;
+    const w = textW(t, PF);
+    const a = X(p.a);
+    return { t, w, xs: [a - 4, (a + X(p.b)) / 2 - w / 2, a - w + 4], weight: p.b - p.a };
+  });
+  const placeAt = place(placeLab, 2, W);
+  const placeRows = Math.max(1, ...placeAt.map((p) => p.row + 1));
+  // Activity names sit under their bar. Visits and must-dos always try; others only from 30 minutes.
+  const RF = 13.5;
+  const RR = 19;
+  const runLab = runs.map((r) => {
+    const t = RUN_LABEL[r.kind](r.n);
+    const w = textW(t, RF);
+    const mid = (X(r.a) + X(r.b)) / 2;
+    const key = r.kind === "visit" || r.kind === "must";
+    return { t, w, xs: [mid - w / 2, X(r.a), X(r.b) - w], weight: key ? 10000 + (r.b - r.a) : r.b - r.a >= 30 ? r.b - r.a : -1 };
+  });
+  const runAt = place(runLab, 2, W);
+  const runRows = Math.max(1, ...runAt.map((p) => p.row + 1));
+  const TOP_WHERE = 24; // caption height above the place names
 
   return (
-    <section aria-label="하루 한눈에" className="card mx-3 mt-4 px-4 pb-4 pt-4">
-      <header className="flex items-baseline justify-between gap-3">
+    <section aria-label="하루 한눈에" className="card mx-3 mt-4 px-5 pb-5 pt-5">
+      <header className="flex items-start justify-between gap-3">
         <div>
           <h2 className="m-0 text-[1.1rem] font-bold tracking-[-0.01em]">하루 한눈에</h2>
-          <p className="m-0 text-[0.9rem] text-muted">
+          <p className="m-0 mt-0.5 text-[0.9rem] text-muted">
             <span className="num">{date}</span> · <span className="num">{hhmm(first)}–{hhmm(last)}</span>
             {visits > 0 && <> · 기업 방문 <span className="num">{visits}</span>개사</>}
           </p>
         </div>
-        {nowIn && (
-          <span className="num shrink-0 rounded-full bg-ember px-2.5 py-1 text-[0.85rem] font-bold text-white">지금 {hhmm(now!)}</span>
-        )}
       </header>
 
-      <div className="mt-4 grid grid-cols-[2.6rem_1fr] items-center gap-x-2 gap-y-1.5">
-        <span className="text-[0.8rem] font-semibold text-muted">어디서</span>
-        <div className="relative h-8">
-          {places.map((p, i) => (
-            <div
-              key={`${p.key}${i}`}
-              className={`absolute inset-y-0 flex items-center overflow-hidden rounded-[8px] px-1.5 ${i % 2 ? "bg-[#dbe5f2]" : "bg-[#eaf0f7]"}`}
-              style={{ left: pct(p.a), width: `calc(${wide(p.a, p.b)}% - 2px)` }}
-              title={STOP_SHORT[p.key] ?? p.key}
-            >
-              {wide(p.a, p.b) > 9 && <span className="truncate text-[0.78rem] font-bold text-navy">{STOP_SHORT[p.key] ?? p.key}</span>}
-            </div>
-          ))}
-        </div>
+      {nowIn && (
+        <p className="m-0 mt-3 flex flex-wrap items-baseline gap-x-2 text-[0.95rem]">
+          <span className="num font-bold text-[#c2490d]">지금 {hhmm(now!)}</span>
+          <span className="font-semibold text-ink">
+            {nowItem
+              ? `${nowPlace ? (STOP_SHORT[nowPlace.key] ?? nowPlace.key) + " · " : ""}${KIND_LABEL[kindOf(nowItem)]}`
+              : nextItem
+                ? `다음 ${hhmm(toMinutes(nextItem.start))} ${KIND_LABEL[kindOf(nextItem)]}`
+                : "오늘 일정 끝"}
+          </span>
+        </p>
+      )}
 
-        <span className="text-[0.8rem] font-semibold text-muted">무엇을</span>
-        <div className="relative h-11">
-          {runs.map((r) => (
-            <button
-              key={r.id}
-              onClick={() => onPick(r.id)}
-              aria-label={`${hhmm(r.a)}부터 ${KIND_LABEL[r.kind]}`}
-              className="press-flat absolute inset-y-0 flex items-center justify-center overflow-hidden rounded-[8px] shadow-[inset_0_1px_0_rgba(255,255,255,0.25)]"
-              style={{ left: pct(r.a), width: `calc(${wide(r.a, r.b)}% - 2px)`, background: KIND_COLOR[r.kind] }}
-            >
-              {wide(r.a, r.b) > 11 && <span className={`truncate px-1 text-[0.8rem] font-bold ${r.kind === "move" || r.kind === "other" ? "text-ink" : "text-white"}`}>{RUN_LABEL[r.kind](r.n)}</span>}
-            </button>
-          ))}
-        </div>
-
-        <span />
-        <div className="relative h-4">
-          {hours.map((h) => (
-            <span key={h} className={`num absolute whitespace-nowrap text-[0.75rem] text-muted ${h === from ? "" : h === to ? "-translate-x-full" : "-translate-x-1/2"}`} style={{ left: pct(h) }}>
-              {h / 60}시
-            </span>
-          ))}
-        </div>
-
-        {nowIn && (
+      <div ref={box} className="relative mt-4">
+        {W > 0 && (
           <>
-            <span />
-            <div className="pointer-events-none relative -mt-[5.6rem] h-[5.1rem]" aria-hidden>
-              <span className="absolute inset-y-0 w-[3px] -translate-x-1/2 rounded-full bg-ember shadow-[0_0_0_3px_rgba(255,122,47,0.22)]" style={{ left: pct(now!) }} />
+            {/* Faint hour guides behind everything, so a bar can be read against the clock. */}
+            {hours.map((h) => (
+              <i key={h} aria-hidden className="pointer-events-none absolute bottom-[26px] w-px bg-[#e9eef4]" style={{ left: X(h), top: TOP_WHERE }} />
+            ))}
+
+            {/* Where: one line per building, its name above. */}
+            <p className="relative m-0 h-[24px] text-[0.82rem] font-semibold text-muted">어디서</p>
+            <div className="relative" style={{ height: placeRows * PR }}>
+              {placeLab.map((l, i) =>
+                placeAt[i].row < 0 ? null : (
+                  <span key={i}>
+                    <span className="absolute whitespace-nowrap bg-white/85 font-bold text-ink" style={{ left: placeAt[i].x, top: (placeRows - 1 - placeAt[i].row) * PR, fontSize: PF, lineHeight: `${PR}px` }}>
+                      {l.t}
+                    </span>
+                    {placeAt[i].row > 0 && (
+                      <i aria-hidden className="absolute w-px bg-[#9aa8ba]" style={{ left: X(places[i].a), top: PR - 2, bottom: -6 }} />
+                    )}
+                  </span>
+                ),
+              )}
             </div>
+            <div className="relative mt-1.5 h-[12px]">
+              <span className="absolute inset-x-0 top-[5px] h-[2px] rounded-full bg-line" />
+              {places.map((p, i) => {
+                const c = i % 2 ? "#7b8ba1" : "#334155";
+                const named = placeAt[i].row >= 0;
+                return (
+                  <span key={i}>
+                    <span className="absolute top-[4px] h-[4px] rounded-full" style={{ left: X(p.a), width: Math.max(2, X(p.b) - X(p.a) - 2), background: c }} />
+                    <span
+                      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-white"
+                      style={{ left: X(p.a), width: named ? 12 : 8, height: named ? 12 : 8, borderColor: c }}
+                    />
+                  </span>
+                );
+              })}
+            </div>
+
+            {/* What: thin bars, names below; both the bar and its name scroll to the item. */}
+            <p className="relative m-0 mt-5 h-[24px] text-[0.82rem] font-semibold text-muted">무엇을</p>
+            <div className="relative h-9">
+              <span className="absolute inset-x-0 top-[16px] h-[4px] rounded-full bg-[#eef2f7]" />
+              {runs.map((r) => (
+                <button
+                  key={r.id}
+                  onClick={() => onPick(r.id)}
+                  aria-label={`${hhmm(r.a)}–${hhmm(r.b)} ${RUN_LABEL[r.kind](r.n)}`}
+                  className="press-flat absolute inset-y-0 flex items-center"
+                  style={{ left: X(r.a), width: Math.max(6, X(r.b) - X(r.a) - 2) }}
+                >
+                  <span className="block h-[12px] w-full rounded-full" style={{ background: fillOf(r.kind) }} />
+                </button>
+              ))}
+            </div>
+            <div className="relative" style={{ height: runRows * RR }}>
+              {runLab.map((l, i) =>
+                runAt[i].row < 0 ? null : (
+                  <button
+                    key={runs[i].id}
+                    tabIndex={-1}
+                    aria-hidden
+                    onClick={() => onPick(runs[i].id)}
+                    className="press-flat absolute whitespace-nowrap font-bold"
+                    style={{ left: runAt[i].x, top: runAt[i].row * RR, fontSize: RF, lineHeight: `${RR}px`, color: KIND_INK[runs[i].kind] }}
+                  >
+                    {l.t}
+                  </button>
+                ),
+              )}
+            </div>
+
+            {/* Clock. Ticks sit on the hour; only the end labels are pulled inward. */}
+            <div className="relative mt-3 h-[26px] border-t border-line">
+              {hours.map((h, i) => (
+                <span key={h}>
+                  <i className="absolute top-0 block h-[5px] w-px bg-[#b8c3d1]" style={{ left: X(h) }} />
+                  {/* A label too close to the last one is left out; its tick stays. */}
+                  {(h === to || X(to) - X(h) >= 58 || i === 0) && <span
+                    className="num absolute top-[6px] whitespace-nowrap text-[0.82rem] text-muted"
+                    style={{ left: X(h), transform: h === from ? "none" : h === to ? "translateX(-100%)" : "translateX(-50%)" }}
+                  >
+                    {h / 60}시
+                  </span>}
+                </span>
+              ))}
+            </div>
+
+            {nowIn && (
+              <span className="pointer-events-none absolute bottom-[26px] z-[2] w-[2px] -translate-x-1/2 rounded-full bg-[#e8631f]" style={{ left: X(now!), top: TOP_WHERE }} aria-hidden>
+                <i className="absolute -left-[3px] -top-[3px] block h-[8px] w-[8px] rounded-full bg-[#e8631f]" />
+              </span>
+            )}
           </>
         )}
       </div>
 
-      <ul className="m-0 mt-4 grid list-none grid-cols-2 gap-x-3 gap-y-1.5 border-t border-line p-0 pt-3 text-[0.84rem]">
+      <ul className="m-0 mt-4 flex list-none flex-wrap gap-x-4 gap-y-1.5 p-0 text-[0.88rem]">
         {totals.map(({ k, min }) => (
-          <li key={k} className="flex items-center gap-2">
-            <i className="inline-block h-3 w-3 shrink-0 rounded-[4px]" style={{ background: KIND_COLOR[k] }} />
-            <span className="min-w-0 flex-1 whitespace-nowrap">{k === "visit" ? "방문" : KIND_LABEL[k]}</span>
-            <span className="num whitespace-nowrap text-muted">{spanKo(min)}</span>
+          <li key={k} className="flex items-center gap-1.5 whitespace-nowrap">
+            <i className="inline-block h-3 w-3 rounded-full" style={{ background: k === "move" ? "#8293aa" : KIND_COLOR[k] }} />
+            <span className="font-semibold">{k === "visit" ? "방문" : KIND_LABEL[k]}</span>
+            <span className="num text-muted">{spanKo(min)}</span>
           </li>
         ))}
       </ul>
