@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 
-type Tone = "primary" | "secondary" | "danger" | "quiet";
+type Tone = "primary" | "secondary" | "danger" | "quiet" | "ember" | "ghost";
 const tones: Record<Tone, string> = {
   primary: "bg-navy text-white active:bg-deep",
-  secondary: "bg-white text-navy border-2 border-navy active:bg-paper",
+  ember: "bg-ember text-white active:brightness-95",
+  ghost: "bg-white/10 text-white border border-white/25 active:bg-white/20",
+  secondary: "bg-white text-navy border border-navy/30 active:bg-paper",
   danger: "bg-alert text-white active:brightness-90",
   quiet: "bg-transparent text-navy underline underline-offset-4",
 };
@@ -34,10 +36,10 @@ export function LinkButton({ href, children, tone = "secondary", className = "",
 
 export function Section({ title, children, right }: { title?: string; children: ReactNode; right?: ReactNode }) {
   return (
-    <section className="rounded-3xl border border-line bg-white p-5">
+    <section className="rounded-[22px] bg-white p-5 ring-1 ring-ink/[0.06]">
       {(title || right) && (
         <div className="mb-3 flex items-center justify-between gap-3">
-          {title && <h2 className="m-0 text-[1.05rem] font-bold text-muted">{title}</h2>}
+          {title && <h2 className="m-0 text-[1rem] font-semibold text-muted">{title}</h2>}
           {right}
         </div>
       )}
@@ -46,7 +48,7 @@ export function Section({ title, children, right }: { title?: string; children: 
   );
 }
 
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Sheet({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const head = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const k = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -57,16 +59,16 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   useEffect(() => head.current?.focus(), [title]);
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-paper" role="dialog" aria-modal="true" aria-label={title}>
-      <header className="safe-top flex items-center justify-between gap-3 border-b border-line bg-white px-4 py-2">
-        <h1 ref={head} tabIndex={-1} className="m-0 text-[1.3rem] font-bold outline-none">
+      <header className="safe-top flex items-center justify-between gap-3 bg-night px-4 py-2 text-white">
+        <h1 ref={head} tabIndex={-1} className="m-0 text-[1.25rem] font-bold outline-none">
           {title}
         </h1>
-        <button onClick={onClose} className="min-h-[3.1rem] rounded-2xl px-4 text-base font-bold text-navy" aria-label="닫기">
+        <button onClick={onClose} className="min-h-[3.1rem] rounded-2xl px-4 text-base font-bold text-sky" aria-label="닫기">
           닫기
         </button>
       </header>
       <div className="safe-bottom flex-1 overflow-y-auto">
-        <div className="mx-auto flex max-w-3xl flex-col gap-4 p-4">{children}</div>
+        <div className={`mx-auto flex flex-col gap-4 ${wide ? "max-w-5xl p-0" : "max-w-3xl p-4"}`}>{children}</div>
       </div>
     </div>
   );
@@ -118,7 +120,8 @@ export function ToastHost() {
 
 export function Empty({ text, action }: { text: string; action?: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-4 rounded-3xl border border-dashed border-line bg-white p-8 text-center">
+    <div className="flex flex-col items-center gap-4 rounded-[22px] bg-white p-8 text-center ring-1 ring-ink/[0.06]">
+      <img src={`${import.meta.env.BASE_URL}art/empty-notes.webp`} alt="" className="h-24 w-24 object-contain" />
       <p className="m-0 text-muted">{text}</p>
       {action}
     </div>

@@ -1,5 +1,8 @@
 // Inline stroke icons (no icon font, no emoji).
 const P: Record<string, string> = {
+  external: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
+  home: "M4 11 12 4l8 7M6 9.5V20h4.5v-5h3v5H18V9.5",
+  route: "M6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 17h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7",
   today: "M4 6h16M4 6v13a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V6M4 6l1-2h14l1 2M8 11h4M8 15h8",
   map: "M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2Zm0 0v14m6-12v14",
   plus: "M12 5v14M5 12h14",

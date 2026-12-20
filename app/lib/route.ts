@@ -47,7 +47,7 @@ export function stopOfText(t: string, prev: StopKey | null): StopKey | "same" | 
 }
 
 /** A move ("숙소 → LVCC") goes where its arrow points; everything else is where its place says. */
-function textOf(s: ScheduleItem) {
+export function textOf(s: ScheduleItem) {
   const arrow = s.title.split("→");
   return s.kind === "이동" && arrow.length > 1 ? arrow[arrow.length - 1] : s.place;
 }

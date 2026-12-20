@@ -33,8 +33,10 @@ export function Install({ onOpen }: { onOpen: () => void }) {
   }
 
   return (
-    <main className="safe-top safe-bottom flex min-h-dvh flex-col items-center justify-center bg-deep px-5 py-10 text-white">
-      <div className="flex w-full max-w-md flex-col items-center gap-6 text-center">
+    <main className="safe-top safe-bottom relative flex min-h-dvh flex-col items-center justify-end overflow-hidden bg-night px-5 pb-10 pt-[34dvh] text-white sm:justify-center">
+      <img src={`${import.meta.env.BASE_URL}art/hero-night.webp`} alt="" className="absolute inset-x-0 top-0 h-[50dvh] w-full object-cover object-[50%_35%]" />
+      <div className="absolute inset-x-0 top-0 h-[50dvh] bg-gradient-to-b from-night/20 via-night/10 to-night" />
+      <div className="relative flex w-full max-w-md flex-col items-center gap-6 text-center">
         <img src={`${import.meta.env.BASE_URL}icons/icon-192.png`} width={112} height={112} alt="" className="rounded-[26px] shadow-[0_12px_32px_rgba(0,0,0,0.35)]" />
         <div className="flex flex-col gap-2">
           <h1 className="m-0 text-[1.8rem] font-bold">CES 2027 어시스턴트</h1>

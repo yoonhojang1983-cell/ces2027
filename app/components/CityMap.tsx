@@ -1,0 +1,219 @@
+// The night-blue city map: the day's route as one lit ribbon, numbered stops, teammates.
+// Drawn from the app's own OSM extract (no tiles, works offline).
+import { useEffect, useMemo, useRef, useState, type PointerEvent as RPE, type ReactNode } from "react";
+import { fitBox, legPath, type MapStop, type XY } from "../lib/geo";
+import type { MapBase } from "../lib/types";
+
+export interface Mate {
+  id: string;
+  label: string; // short name shown in the dot ("나" for this phone)
+  team: "A" | "B";
+  me?: boolean;
+  xy: XY;
+  stale: boolean;
+  acc: number;
+}
+
+type View = { x: number; y: number; w: number; h: number };
+const ROAD_W: Record<number, number> = { 1: 16, 2: 10, 3: 6, 4: 4 };
+
+export function CityMap({
+  base,
+  stops,
+  next,
+  done,
+  mates = [],
+  interactive = false,
+  className = "",
+  label,
+  children,
+  inset,
+}: {
+  base: MapBase;
+  stops: MapStop[];
+  next?: number; // index in stops of the stop the member is heading to
+  done?: number; // stops before this index are behind us
+  mates?: Mate[];
+  interactive?: boolean;
+  className?: string;
+  label: string;
+  children?: ReactNode;
+  /** Pixels at each edge covered by overlays (title, chips, the sheet below); the route stays clear of them. */
+  inset?: { top?: number; right?: number; bottom?: number; left?: number };
+}) {
+  // The frame follows the box's shape, so the route fills a wide desk screen and a tall phone alike.
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState({ w: 400, h: 320 });
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth && el.clientHeight) setSize({ w: el.clientWidth, h: el.clientHeight });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const points = [...stops.map((s) => s.xy), ...mates.map((m) => m.xy)];
+  const pointsKey = points.map((p) => p.map(Math.round).join(",")).join(";");
+  const it = { top: 0, right: 0, bottom: 0, left: 0, ...inset };
+  const insetKey = `${it.top},${it.right},${it.bottom},${it.left}`;
+  const frame = useMemo(() => {
+    // Fit the points into the clear part of the box, then grow the view to the whole box.
+    const iw = Math.max(80, size.w - it.left - it.right);
+    const ih = Math.max(80, size.h - it.top - it.bottom);
+    const f = fitBox(points, iw / ih);
+    const k = f.w / iw;
+    return { x: f.x - it.left * k, y: f.y - it.top * k, w: size.w * k, h: size.h * k };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pointsKey, size.w, size.h, insetKey]);
+  const [view, setView] = useState<View>(frame);
+  useEffect(() => setView(frame), [frame]);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const gesture = useRef<{ v: View; x: number; y: number; dist: number } | null>(null);
+
+  const scaled = (v: View, k: number): View => {
+    const w = Math.min(6000, Math.max(250, v.w * k));
+    const r = w / v.w;
+    return { x: v.x + (v.w * (1 - r)) / 2, y: v.y + (v.h * (1 - r)) / 2, w, h: v.h * r };
+  };
+  const start = (v: View) => {
+    const ps = [...pointers.current.values()];
+    gesture.current = {
+      v,
+      x: ps.reduce((a, p) => a + p.x, 0) / ps.length,
+      y: ps.reduce((a, p) => a + p.y, 0) / ps.length,
+      dist: ps.length > 1 ? Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y) : 0,
+    };
+  };
+  const release = (id: number) => {
+    pointers.current.delete(id);
+    if (pointers.current.size) start(view);
+    else gesture.current = null;
+  };
+  const handlers = interactive
+    ? {
+        onPointerDown: (e: RPE<SVGSVGElement>) => {
+          (e.target as Element).setPointerCapture?.(e.pointerId);
+          pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          start(view);
+        },
+        onPointerMove: (e: RPE<SVGSVGElement>) => {
+          const g = gesture.current;
+          const el = svgRef.current;
+          if (!g || !el || !pointers.current.has(e.pointerId)) return;
+          pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          const ps = [...pointers.current.values()];
+          if (ps.length > 1 && g.dist > 0) {
+            const d = Math.hypot(ps[0].x - ps[1].x, ps[0].y - ps[1].y);
+            if (d > 0) setView(scaled(g.v, g.dist / d));
+            return;
+          }
+          const k = g.v.w / el.clientWidth;
+          setView({ ...g.v, x: g.v.x - (e.clientX - g.x) * k, y: g.v.y - (e.clientY - g.y) * k });
+        },
+        onPointerUp: (e: RPE<SVGSVGElement>) => release(e.pointerId),
+        onPointerCancel: (e: RPE<SVGSVGElement>) => release(e.pointerId),
+        onWheel: (e: React.WheelEvent) => setView((v) => scaled(v, e.deltaY > 0 ? 1.2 : 1 / 1.2)),
+      }
+    : {};
+
+  const u = view.w / 100; // one unit = 1 % of the visible width, so marks keep their size
+  const nextIdx = next ?? -1;
+  const doneIdx = done ?? 0;
+
+  return (
+    <div ref={box} className={`relative overflow-hidden bg-night ${className}`}>
+      <svg
+        ref={svgRef}
+        viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
+        preserveAspectRatio="xMidYMid slice"
+        className={`block h-full w-full select-none ${interactive ? "touch-none" : ""}`}
+        role="img"
+        aria-label={label}
+        {...handlers}
+      >
+        <defs>
+          <linearGradient id="ribbon" x1="0" x2="1" y1="0" y2="0">
+            <stop offset="0" stopColor="#7fd3f6" />
+            <stop offset="1" stopColor="#ff7a2f" />
+          </linearGradient>
+          <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+            <feGaussianBlur stdDeviation={u * 0.9} />
+          </filter>
+        </defs>
+        <rect x={view.x - view.w} y={view.y - view.h} width={view.w * 3} height={view.h * 3} fill="#0a1e3c" />
+        {base.osm.roads.map(([name, cls, d], i) => (
+          <path key={i} d={d} fill="none" stroke={cls <= 1 ? "#24497d" : "#1a3a66"} strokeWidth={ROAD_W[cls] ?? 4} strokeLinecap="round" aria-label={name} />
+        ))}
+        {base.osm.bld.map(([name, d], i) => (
+          <path key={i} aria-label={name} d={d} fill="#12305a" stroke="#1e4377" strokeWidth={2} />
+        ))}
+        {Object.entries(base.halls).map(([k, h]) => (
+          <path key={k} d={h.hull} fill="#7fd3f6" fillOpacity={0.08} stroke="#7fd3f6" strokeOpacity={0.35} strokeWidth={3} />
+        ))}
+
+        {/* The ribbon: legs already walked stay faint, the rest glow. */}
+        {stops.slice(1).map((s, i) => {
+          const a = stops[i];
+          const d = legPath(a.xy, s.xy);
+          const past = i + 1 <= doneIdx;
+          return (
+            <g key={`leg${i}`}>
+              {!past && <path d={d} fill="none" stroke="url(#ribbon)" strokeWidth={u * 1.6} strokeLinecap="round" opacity={0.55} filter="url(#glow)" />}
+              <path d={d} fill="none" stroke={past ? "#3c5f8f" : "url(#ribbon)"} strokeWidth={u * (past ? 0.45 : 0.7)} strokeLinecap="round" strokeDasharray={past ? `${u} ${u * 0.8}` : undefined} />
+            </g>
+          );
+        })}
+
+        {stops.map((s, i) => {
+          const isNext = i === nextIdx;
+          const past = i < doneIdx;
+          const r = u * (isNext ? 2.6 : 2.1);
+          const hotel = s.key === "hotel";
+          // Hotel is the first and last stop: draw it once.
+          if (hotel && i > 0 && stops[0].key === "hotel" && i === stops.length - 1) return null;
+          return (
+            <g key={`st${i}`}>
+              {isNext && (
+                <circle cx={s.xy[0]} cy={s.xy[1]} r={r * 1.9} fill="#ff7a2f" opacity={0.22} className="motion-safe:animate-ping [transform-box:fill-box] [transform-origin:center]" />
+              )}
+              <circle cx={s.xy[0]} cy={s.xy[1]} r={r} fill={isNext ? "#ff7a2f" : past ? "#294a78" : "#f4f8fc"} stroke="#0a1e3c" strokeWidth={u * 0.45} />
+              <text x={s.xy[0]} y={s.xy[1] + r * 0.36} fontSize={r * 1.05} textAnchor="middle" fontWeight={700} fill={isNext ? "#fff" : past ? "#9db4d3" : "#0a1e3c"} fontFamily="Sora, Pretendard Variable, sans-serif">
+                {hotel ? "H" : s.n}
+              </text>
+            </g>
+          );
+        })}
+
+        {mates.map((m) => {
+          const r = u * 2.9;
+          return (
+            <g key={m.id} opacity={m.stale ? 0.5 : 1}>
+              <circle cx={m.xy[0]} cy={m.xy[1]} r={Math.max(m.acc, r * 1.4)} fill="#7fd3f6" opacity={0.12} />
+              <circle cx={m.xy[0]} cy={m.xy[1]} r={r} fill={m.me ? "#ffffff" : m.team === "A" ? "#2f7fe0" : "#18a879"} stroke={m.me ? "#ff7a2f" : "#fff"} strokeWidth={u * 0.5} />
+              <text x={m.xy[0]} y={m.xy[1] + r * 0.33} fontSize={m.label.length > 1 ? r * 0.82 : r * 1.05} textAnchor="middle" fill={m.me ? "#0a1e3c" : "#fff"} fontWeight={700}>
+                {m.label}
+              </text>
+            </g>
+          );
+        })}
+      </svg>
+      {interactive && (
+        <div className="absolute right-3 top-3 flex flex-col overflow-hidden rounded-2xl bg-white/95 shadow-lg">
+          <button onClick={() => setView((v) => scaled(v, 1 / 1.5))} className="h-12 w-12 text-[1.5rem] font-bold text-night" aria-label="확대">
+            +
+          </button>
+          <button onClick={() => setView((v) => scaled(v, 1.5))} className="h-12 w-12 border-t border-line text-[1.5rem] font-bold text-night" aria-label="축소">
+            −
+          </button>
+          <button onClick={() => setView(frame)} className="h-12 w-12 border-t border-line text-[0.8rem] font-bold text-night" aria-label="처음 크기로">
+            처음
+          </button>
+        </div>
+      )}
+      <p className="pointer-events-none absolute bottom-1 right-2 m-0 text-[0.62rem] text-white/45">© OpenStreetMap contributors (ODbL)</p>
+      {children}
+    </div>
+  );
+}

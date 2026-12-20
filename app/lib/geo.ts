@@ -1,0 +1,67 @@
+// Where the day's stops sit on the app's own city map (metres, x east, y south; see plan.toXY).
+import { buildingCenter, toXY } from "./plan";
+import type { Stop, StopKey } from "./route";
+import type { MapBase, MemberLocation, Seed } from "./types";
+
+export type XY = [number, number];
+
+const HALL: Partial<Record<StopKey, string>> = { lvcc_west: "west", lvcc_north: "north", lvcc_central: "central", lvcc_south: "south" };
+
+export function stopXY(base: MapBase, seed: Seed, key: StopKey): XY | undefined {
+  const hall = HALL[key];
+  if (hall && base.halls[hall]) {
+    const [x0, y0, x1, y1] = base.halls[hall].bbox;
+    return [(x0 + x1) / 2, (y0 + y1) / 2];
+  }
+  if (key === "hotel") return buildingCenter(base, seed.places.find((p) => p.id === "hotel")?.osm ?? "");
+  if (key === "fb") return buildingCenter(base, seed.places.find((p) => p.id === "fb")?.osm ?? "Fontainebleau");
+  if (key === "venetian") return buildingCenter(base, "Venetian Expo");
+  if (key === "lvcc") return buildingCenter(base, "Las Vegas Convention Center");
+  return undefined;
+}
+
+export interface MapStop extends Stop {
+  xy: XY;
+  n: number; // order in the day; the hotel start is 0
+}
+
+export function placeStops(base: MapBase, seed: Seed, stops: Stop[]): MapStop[] {
+  const out: MapStop[] = [];
+  stops.forEach((s, i) => {
+    const xy = stopXY(base, seed, s.key);
+    if (xy) out.push({ ...s, xy, n: i });
+  });
+  return out;
+}
+
+export function memberXY(base: MapBase, l: MemberLocation): XY {
+  return toXY(base, l.lat, l.lng);
+}
+
+/** A box around the given points, padded and widened to the screen's aspect ratio. */
+export function fitBox(points: XY[], aspect: number, pad = 0.18, min = 900): { x: number; y: number; w: number; h: number } {
+  if (!points.length) return { x: -900, y: -900, w: 4200, h: 4200 / aspect };
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of points) {
+    x0 = Math.min(x0, x); x1 = Math.max(x1, x);
+    y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+  }
+  let w = Math.max(x1 - x0, min);
+  let h = Math.max(y1 - y0, min / aspect);
+  w *= 1 + pad * 2;
+  h *= 1 + pad * 2;
+  if (w / h < aspect) w = h * aspect;
+  else h = w / aspect;
+  const cx = (x0 + x1) / 2;
+  const cy = (y0 + y1) / 2;
+  return { x: cx - w / 2, y: cy - h / 2, w, h };
+}
+
+/** A gentle curve between two stops, so legs that share a corridor stay apart. */
+export function legPath(a: XY, b: XY, bend = 0.12): string {
+  const mx = (a[0] + b[0]) / 2;
+  const my = (a[1] + b[1]) / 2;
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  return `M${a[0]} ${a[1]} Q${mx - dy * bend} ${my + dx * bend} ${b[0]} ${b[1]}`;
+}

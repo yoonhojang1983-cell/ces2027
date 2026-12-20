@@ -1,7 +1,8 @@
 import { createContext, useContext } from "react";
 import type { ShareStatus } from "./location";
 
-export type Tab = "today" | "map" | "record" | "companies" | "summary";
+export type Tab = "home" | "plan" | "record" | "companies" | "summary";
+export type PlanView = "route" | "google" | "booth";
 export type Overlay =
   | { kind: "interpret" }
   | { kind: "cards"; card?: number }
@@ -9,6 +10,7 @@ export type Overlay =
   | { kind: "sos" }
   | { kind: "settings" }
   | { kind: "company"; id: string }
+  | { kind: "mates" }
   | null;
 
 export interface Nav {
@@ -18,6 +20,8 @@ export interface Nav {
   showOnMap: (booth?: string, hallKey?: string) => void;
   record: (companyId?: string, scheduleId?: string) => void;
   mapFocus: { booth?: string; hall?: string } | null;
+  planView: PlanView;
+  setPlanView: (v: PlanView) => void;
   recordTarget: { companyId?: string; scheduleId?: string } | null;
   shareStatus: ShareStatus;
 }

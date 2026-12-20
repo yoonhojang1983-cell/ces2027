@@ -4,20 +4,20 @@ import { Icon } from "./components/Icon";
 import { toast, ToastHost } from "./components/ui";
 import { openedAsApp } from "./lib/install";
 import { useLocationShare } from "./lib/location";
-import { NavCtx, type Nav, type Overlay, type Tab } from "./lib/nav";
+import { NavCtx, type Nav, type Overlay, type PlanView, type Tab } from "./lib/nav";
 import { AppProvider, useApp } from "./lib/store";
 import { Companies, CompanySheet } from "./screens/Companies";
 import { Consent } from "./screens/Consent";
 import { Install } from "./screens/Install";
 import { Cards, Interpret } from "./screens/Interpret";
 import { Login } from "./screens/Login";
-import { MapView } from "./screens/MapView";
+import { Home, MatesSheet } from "./screens/Home";
 import { Notices } from "./screens/Notices";
 import { Record } from "./screens/Record";
 import { Settings } from "./screens/Settings";
 import { Sos } from "./screens/Sos";
 import { sendSentence, Summary } from "./screens/Summary";
-import { Today } from "./screens/Today";
+import { Plan } from "./screens/Plan";
 import { APP_NEWS, APP_VERSION } from "./version";
 
 export type Updates = ReturnType<typeof useUpdates>;
@@ -57,8 +57,8 @@ function Gate() {
 }
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
-  { id: "today", label: "오늘", icon: "today" },
-  { id: "map", label: "지도", icon: "map" },
+  { id: "home", label: "홈", icon: "home" },
+  { id: "plan", label: "일정", icon: "route" },
   { id: "record", label: "기록", icon: "plus" },
   { id: "companies", label: "기업", icon: "company" },
   { id: "summary", label: "정리", icon: "notes" },
@@ -140,7 +140,8 @@ function useUpdates() {
 
 function Shell() {
   const { news, sync, online } = useApp();
-  const [tab, setTab] = useState<Tab>("today");
+  const [tab, setTab] = useState<Tab>("home");
+  const [planView, setPlanView] = useState<PlanView>("route");
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [mapFocus, setMapFocus] = useState<Nav["mapFocus"]>(null);
   const [recordTarget, setRecordTarget] = useState<Nav["recordTarget"]>(null);
@@ -191,7 +192,8 @@ function Shell() {
       showOnMap: (booth, hall) => {
         setOverlay(null);
         setMapFocus({ booth, hall });
-        setTab("map");
+        setPlanView("booth");
+        setTab("plan");
       },
       record: (companyId, scheduleId) => {
         setOverlay(null);
@@ -199,10 +201,12 @@ function Shell() {
         setTab("record");
       },
       mapFocus,
+      planView,
+      setPlanView,
       recordTarget,
       shareStatus,
     }),
-    [tab, mapFocus, recordTarget, shareStatus],
+    [tab, mapFocus, planView, recordTarget, shareStatus],
   );
 
   const unread = (news?.notices ?? []).filter((n) => !n.acked).length;
@@ -211,34 +215,36 @@ function Shell() {
   return (
     <NavCtx.Provider value={nav}>
       <div className="flex min-h-dvh flex-col">
-        <header className="safe-top sticky top-0 z-30 border-b border-line bg-white">
+        <header className="safe-top sticky top-0 z-30 bg-night text-white">
           {/* Fixed pixel sizes: the bar must fit a 360px phone at every text size. */}
-          <div className="mx-auto flex max-w-5xl items-center gap-2 px-3 py-2 text-[17px]">
-            <button onClick={() => setOverlay({ kind: "interpret" })} className="flex h-[52px] items-center gap-1 whitespace-nowrap rounded-2xl bg-paper px-[10px] font-bold text-navy">
+          <div className="mx-auto flex max-w-5xl items-center gap-1.5 px-3 py-1.5 text-[16px]">
+            <button onClick={() => setTab("home")} className="mr-auto flex h-[48px] items-baseline gap-1.5 whitespace-nowrap px-1" aria-label="홈으로">
+              <span className="num text-[19px] font-bold tracking-tight">CES 2027</span>
+            </button>
+            <button onClick={() => setOverlay({ kind: "interpret" })} className="flex h-[48px] items-center gap-1 whitespace-nowrap rounded-2xl px-[10px] font-bold text-white/90" aria-label="통역">
               <Icon name="translate" size={22} /> 통역
             </button>
-            <button onClick={() => setOverlay({ kind: "notices" })} className="relative flex h-[52px] items-center gap-1 whitespace-nowrap rounded-2xl bg-paper px-[10px] font-bold text-navy" aria-label={unread ? `공지, 확인 안 한 공지 ${unread}개` : "공지"}>
-              <Icon name="message" size={22} /> 공지
-              {unread > 0 && <span className="absolute -right-1 -top-1 flex h-6 min-w-6 items-center justify-center rounded-full bg-alert px-1 text-[14px] text-white">{unread}</span>}
+            <button onClick={() => setOverlay({ kind: "notices" })} className="relative flex h-[48px] w-[46px] items-center justify-center rounded-2xl text-white/90" aria-label={unread ? `공지, 확인 안 한 공지 ${unread}개` : "공지"}>
+              <Icon name="message" size={23} />
+              {unread > 0 && <span className="num absolute right-0 top-1 flex h-[20px] min-w-[20px] items-center justify-center rounded-full bg-ember px-1 text-[12px] font-bold text-white">{unread}</span>}
             </button>
-            <span className="flex-1" />
-            <button onClick={() => setOverlay({ kind: "settings" })} className="flex h-[52px] w-[48px] items-center justify-center rounded-2xl text-muted" aria-label="설정">
-              <Icon name="gear" size={24} />
+            <button onClick={() => setOverlay({ kind: "settings" })} className="flex h-[48px] w-[44px] items-center justify-center rounded-2xl text-white/70" aria-label="설정">
+              <Icon name="gear" size={23} />
             </button>
-            <button onClick={() => setOverlay({ kind: "sos" })} className="flex h-[52px] items-center whitespace-nowrap rounded-2xl bg-alert px-[14px] font-bold text-white" aria-label="SOS 긴급 연락">
+            <button onClick={() => setOverlay({ kind: "sos" })} className="ml-1 flex h-[40px] items-center whitespace-nowrap rounded-full bg-alert px-[14px] text-[15px] font-bold text-white" aria-label="SOS 긴급 연락">
               SOS
             </button>
           </div>
           {(sync.captures > 0 || sync.waiting > 0 || !online) && (
-            <p className={`m-0 px-4 pb-2 text-center text-[0.9rem] ${sync.waiting && !online ? "text-alert" : "text-muted"}`}>
+            <p className={`m-0 bg-white px-4 py-1.5 text-center text-[0.88rem] ${sync.waiting && !online ? "text-alert" : "text-muted"}`}>
               {sendSentence(sync.waiting, sync.sent, online, sync.originals)}
             </p>
           )}
         </header>
 
         <main className="mx-auto w-full max-w-5xl flex-1 px-3 pb-36 pt-4">
-          {tab === "today" && <Today />}
-          {tab === "map" && <MapView />}
+          {tab === "home" && <Home />}
+          {tab === "plan" && <Plan />}
           {tab === "record" && <Record shared={shared} />}
           {tab === "companies" && <Companies />}
           {tab === "summary" && <Summary />}
@@ -252,14 +258,14 @@ function Shell() {
           </button>
         </main>
 
-        <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-line bg-white" aria-label="주 메뉴">
+        <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t border-ink/10 bg-white/95 backdrop-blur" aria-label="주 메뉴">
           <ul className="mx-auto m-0 grid max-w-5xl list-none grid-cols-5 p-0">
             {TABS.map((t) =>
               t.id === "record" ? (
                 <li key={t.id} className="flex justify-center">
                   <button
                     onClick={() => nav.record()}
-                    className={`-mt-6 flex h-[68px] w-[68px] flex-col items-center justify-center rounded-full font-bold shadow-lg ${tab === t.id ? "bg-deep text-amber" : "bg-navy text-white"}`}
+                    className={`-mt-6 flex h-[66px] w-[66px] flex-col items-center justify-center rounded-full font-bold shadow-[0_10px_24px_-10px_rgba(255,122,47,0.8)] ring-4 ring-white ${tab === t.id ? "bg-night text-ember" : "bg-ember text-white"}`}
                     aria-current={tab === t.id ? "page" : undefined}
                   >
                     <Icon name="plus" size={28} />
@@ -270,7 +276,7 @@ function Shell() {
                 <li key={t.id}>
                   <button
                     onClick={() => setTab(t.id)}
-                    className={`flex min-h-[64px] w-full flex-col items-center justify-center gap-0.5 font-bold ${tab === t.id ? "text-navy" : "text-muted"}`}
+                    className={`flex min-h-[64px] w-full flex-col items-center justify-center gap-0.5 font-bold ${tab === t.id ? "text-night" : "text-muted/70"}`}
                     aria-current={tab === t.id ? "page" : undefined}
                   >
                     <Icon name={t.icon} size={24} />
@@ -289,6 +295,7 @@ function Shell() {
       {overlay?.kind === "sos" && <Sos onClose={close} />}
       {overlay?.kind === "settings" && <Settings onClose={close} update={up} />}
       {overlay?.kind === "company" && <CompanySheet id={overlay.id} onClose={close} />}
+      {overlay?.kind === "mates" && <MatesSheet onClose={close} />}
     </NavCtx.Provider>
   );
 }

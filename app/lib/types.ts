@@ -28,6 +28,15 @@ export interface Company {
   short?: string;
   tour?: string;
   point?: string;
+  links?: CompanyLinks; // official material, checked by hand before it goes into the seed
+}
+
+export interface CompanyLinks {
+  website?: string;
+  ces?: string; // CES exhibitor page
+  video?: string; // YouTube watch URL
+  brochure?: string;
+  image?: string;
 }
 
 export interface ScheduleItem {
@@ -75,6 +84,7 @@ export interface Seed {
   routes: Record<string, RouteLeg[]>;
   booths: Record<string, Booth>;
   places: Place[];
+  mymaps?: string; // id of the delegation's Google My Maps map (shared with members only)
 }
 
 export interface Notice {

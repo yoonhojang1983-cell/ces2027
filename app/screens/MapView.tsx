@@ -172,8 +172,8 @@ export function MapView() {
         >
           {layer === "city" ? (
             <g>
-              {base.osm.bld.map(([name, d]) => (
-                <path key={name} d={d} fill="#d5dde8" stroke="#b9c4d3" strokeWidth={2} />
+              {base.osm.bld.map(([name, d], i) => (
+                <path key={i} aria-label={name} d={d} fill="#d5dde8" stroke="#b9c4d3" strokeWidth={2} />
               ))}
               {base.osm.roads.map(([name, cls, d], i) => (
                 <path key={i} d={d} fill="none" stroke="#ffffff" strokeWidth={ROAD_W[cls] ?? 4} strokeLinecap="round" aria-label={name} />

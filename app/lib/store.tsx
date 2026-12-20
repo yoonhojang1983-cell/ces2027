@@ -92,8 +92,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const refreshSeed = useCallback(async () => {
     const r = await call<{ seed: Seed }>("seed");
     await setKv("seed", r.seed);
+    await setKv("seedAt", Date.now());
     setSeed(r.seed);
   }, []);
+
+  // The admin's schedule and company changes reach phones by themselves: when the app opens or
+  // comes back to the front, the seed is fetched again if the copy here is over an hour old.
+  useEffect(() => {
+    if (!ready || !me) return;
+    const look = async () => {
+      if (!navigator.onLine || document.visibilityState !== "visible") return;
+      if (Date.now() - (await getKv<number>("seedAt", 0)) < 60 * 60_000) return;
+      await refreshSeed().catch(() => undefined);
+    };
+    void look();
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, [ready, me, refreshSeed]);
 
   const refreshNews = useCallback(async () => {
     const r = await call<News>("news").catch((e: unknown) => {
