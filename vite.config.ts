@@ -28,6 +28,15 @@ export default defineConfig(({ command }) => ({
             handler: "CacheFirst",
             options: { cacheName: "fonts", expiration: { maxEntries: 160, maxAgeSeconds: 60 * 60 * 24 * 365 }, cacheableResponse: { statuses: [0, 200] } },
           },
+          // Company photos and video stills from other sites: kept once seen, so the list still has
+          // its pictures in the halls where the network is poor.
+          {
+            // Not Google's own images (sign-in avatars, maps): only third-party pictures such as company photos.
+            urlPattern: ({ request, url, sameOrigin }) => !sameOrigin && request.destination === "image" && url.protocol === "https:" && !/(^|\.)(google|googleusercontent|gstatic|ggpht)\.com$/.test(url.hostname),
+            // CacheFirst: a hall Wi-Fi error page never replaces a photo that already loaded once.
+            handler: "CacheFirst",
+            options: { cacheName: "company-photos", expiration: { maxEntries: 110, maxAgeSeconds: 60 * 60 * 24 * 30, purgeOnQuotaError: true }, cacheableResponse: { statuses: [0, 200] } },
+          },
         ],
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         navigateFallback: "/ces2027/index.html",

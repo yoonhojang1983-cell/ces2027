@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Icon } from "../components/Icon";
+import { boothId, boothPlanUrl } from "../components/CesLinks";
 import { Button, Empty, Pill, Section, Sheet } from "../components/ui";
 import { useNav } from "../lib/nav";
 import { allCompanies } from "../lib/plan";
@@ -20,34 +21,39 @@ const FILTERS = [
 export function youtubeId(url?: string) {
   return url?.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/)?.[1];
 }
-const thumbOf = (c: Company) => {
+// Pictures to try, best first: the chosen product photo, then the video still.
+const picsOf = (c: Company) => {
   const y = youtubeId(c.links?.video);
-  return y ? `https://i.ytimg.com/vi/${y}/mqdefault.jpg` : c.links?.image;
+  return [...new Set([c.links?.image, y && `https://i.ytimg.com/vi/${y}/mqdefault.jpg`].filter(Boolean) as string[])];
 };
 const hasMedia = (l?: CompanyLinks) => !!l && !!(l.video || l.brochure || l.website || l.ces);
 
-/** A tile for the list: the video still when there is one, otherwise the name's first letter. */
+/** A company picture: its photo, the video still if the photo will not load, and the name only when neither does. */
 function Tile({ c, big }: { c: Company; big?: boolean }) {
-  const [broken, setBroken] = useState(false); // offline or a removed video: fall back to the letter tile
-  const t = broken ? undefined : thumbOf(c);
+  const pics = picsOf(c);
+  const [n, setN] = useState(0); // how many pictures failed (offline, removed, or refused by the site)
+  const t = pics[n];
   const size = big ? "aspect-video w-full rounded-[20px]" : "h-[4.4rem] w-[5.6rem] rounded-2xl";
-  if (t)
+  if (t) {
+    const still = t.includes("i.ytimg.com");
     return (
       <span className={`relative block shrink-0 overflow-hidden bg-night ${size}`}>
-        <img src={t} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setBroken(true)} className="h-full w-full object-cover" />
+        <img key={t} src={t} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setN((k) => k + 1)} className="h-full w-full object-cover" />
         {c.links?.video && (
-          <span className="absolute inset-0 flex items-center justify-center">
-            <span className={`flex items-center justify-center rounded-full bg-night/70 text-white ${big ? "h-16 w-16" : "h-8 w-8"}`}>
-              <svg viewBox="0 0 24 24" width={big ? 28 : 14} height={big ? 28 : 14} fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
+          <span className={`absolute flex items-center justify-center ${still ? "inset-0" : big ? "bottom-3 right-3" : "bottom-1 right-1"}`}>
+            <span className={`flex items-center justify-center rounded-full bg-night/70 text-white ${still ? (big ? "h-16 w-16" : "h-8 w-8") : big ? "h-11 w-11" : "h-6 w-6"}`}>
+              <svg viewBox="0 0 24 24" width={big ? (still ? 28 : 20) : still ? 14 : 11} height={big ? (still ? 28 : 20) : still ? 14 : 11} fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z" /></svg>
             </span>
           </span>
         )}
       </span>
     );
+  }
+  // No picture: the full name set as a small wordmark (not one letter), with the field mark.
   return (
-    <span className={`flex shrink-0 items-center justify-center bg-night text-white ${size}`}>
-      <span className="num text-[1.7rem] font-semibold">{c.name.slice(0, 1)}</span>
-      {c.field && <span className="ml-1 text-[0.9rem] text-sky">{c.field}</span>}
+    <span className={`flex shrink-0 flex-col items-start justify-end overflow-hidden bg-gradient-to-br from-[#17345f] to-night p-2 text-white ${size} ${big ? "p-5" : ""}`}>
+      {c.field && <span className={`text-sky ${big ? "text-[1rem]" : "text-[0.7rem]"}`}>{c.field}</span>}
+      <span className={`line-clamp-2 break-words font-bold leading-tight ${big ? "text-[1.8rem]" : "text-[0.82rem]"}`}>{c.name}</span>
     </span>
   );
 }
@@ -146,13 +152,13 @@ export function CompanySheet({ id, onClose }: { id: string; onClose: () => void 
   if (!c) return null;
   return (
     <Sheet title={c.name} onClose={onClose}>
-      {thumbOf(c) &&
+      {picsOf(c).length > 0 &&
         (c.links?.video ? (
           <a href={c.links.video} target="_blank" rel="noopener noreferrer" aria-label={`${c.name} 소개 영상 보기(YouTube)`}>
-            <Tile c={c} big />
+            <Tile key={c.id} c={c} big />
           </a>
         ) : (
-          <Tile c={c} big />
+          <Tile key={c.id} c={c} big />
         ))}
       <Section>
         <div className="flex flex-wrap gap-2">
@@ -166,7 +172,7 @@ export function CompanySheet({ id, onClose }: { id: string; onClose: () => void 
         {c.point && <p className="m-0 mt-2 leading-relaxed text-muted">확인할 점: {c.point}</p>}
         <p className="m-0 mt-3 text-muted">{[c.hall, c.booth && `부스 ${c.booth}`, c.near && `근처 ${c.near}`].filter(Boolean).join(" · ")}</p>
       </Section>
-      {hasMedia(c.links) && <LinksList l={c.links!} />}
+      {(hasMedia(c.links) || boothId(c.booth)) && <LinksList l={c.links ?? {}} booth={boothId(c.booth)} />}
       <div className="grid grid-cols-2 gap-3">
         <Button onClick={() => { onClose(); nav.showOnMap(c.booth); }}>지도에서 보기</Button>
         <Button onClick={() => { onClose(); nav.record(c.id); }}>이 기업 기록</Button>
@@ -200,7 +206,7 @@ const LINK_ROWS: [keyof CompanyLinks, string, string][] = [
   ["brochure", "브로슈어·자료", "doc"],
 ];
 
-function LinksList({ l }: { l: CompanyLinks }) {
+function LinksList({ l, booth }: { l: CompanyLinks; booth?: string }) {
   const host = (u: string) => {
     try {
       return new URL(u).hostname.replace(/^www\./, "");
@@ -222,6 +228,18 @@ function LinksList({ l }: { l: CompanyLinks }) {
           <Icon name="external" size={18} className="shrink-0 text-muted" />
         </a>
       ))}
+      {booth && (
+        <a href={boothPlanUrl(booth)} target="_blank" rel="noopener noreferrer" className="flex min-h-[3.6rem] items-center gap-3 border-t border-line py-2 text-ink no-underline first:border-0">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-paper text-navy">
+            <Icon name="floor" size={22} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-bold">CES 공식 부스 지도</span>
+            <span className="num block truncate text-[0.88rem] text-muted">부스 {booth} · 인터넷 필요</span>
+          </span>
+          <Icon name="external" size={18} className="shrink-0 text-muted" />
+        </a>
+      )}
     </section>
   );
 }

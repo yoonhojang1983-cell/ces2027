@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPE } from "react";
 import { Button, LinkButton, Pill, Section } from "../components/ui";
+import { boothPlanUrl, CesLinks } from "../components/CesLinks";
 import { ago, sendShareOff, shareStatusText } from "../lib/location";
 import { useNav } from "../lib/nav";
 import { allCompanies, boothOrder, buildingCenter, daySchedule, endOf, focusDate, googleWalkUrl, toLatLng, toXY } from "../lib/plan";
@@ -597,6 +598,9 @@ export function MapView({ date }: { date?: string } = {}) {
                   길찾기
                 </LinkButton>
               )}
+              <LinkButton href={boothPlanUrl(num)} external className={ll ? "col-span-2" : ""}>
+                CES 공식 지도에서 보기
+              </LinkButton>
             </div>
           </section>
         );
@@ -726,9 +730,11 @@ export function MapView({ date }: { date?: string } = {}) {
             <li className="flex items-center gap-2"><Pill tone="ok">WC</Pill>화장실</li>
             <li className="flex items-center gap-2"><i className="inline-block h-3 w-3 rounded-full bg-alert" />출구</li>
           </ul>
-          <p className="m-0 mt-2 text-muted">확대하면 번호 옆에 기업 이름이 보여요. 아무 부스나 누르면 기업 이름이 나와요. 들른 곳은 '방문했어요'로 남겨요.</p>
+          <p className="m-0 mt-2 text-muted">확대하면 번호 옆에 기업 이름이 보여요. 아무 부스나 누르면 기업 이름이 나와요. 방문한 곳은 '방문했어요'로 남겨요.</p>
         </div>
       )}
+
+      <CesLinks />
 
       <Section title="위치 공유">
         <p className="m-0 mb-3">{shareStatusText[nav.shareStatus]}</p>

@@ -452,7 +452,7 @@ export function CityMap({
               )}
               {!past &&
                 lanes[i].arrows.map((a, k) => (
-                  <path key={k} d={`M${-u * 0.95} ${-u * 1.15}L${u * 1.25} 0L${-u * 0.95} ${u * 1.15}Z`} transform={`translate(${a.xy[0]} ${a.xy[1]}) rotate(${a.angle})`} fill="#ffffff" stroke="#0a1e3c" strokeWidth={u * 0.3} strokeLinejoin="round" paintOrder="stroke" />
+                  <path key={k} d={`M${-u * 0.68} ${-u * 0.78}L${u * 0.92} 0L${-u * 0.68} ${u * 0.78}Z`} transform={`translate(${a.xy[0]} ${a.xy[1]}) rotate(${a.angle})`} fill="#ffffff" stroke="#0a1e3c" strokeWidth={u * 0.24} strokeLinejoin="round" paintOrder="stroke" />
                 ))}
             </g>
           );
