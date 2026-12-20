@@ -108,6 +108,7 @@ export interface Seed {
   legs?: Record<string, Leg>; // street paths between buildings, "a>b" (build-legs.mjs)
   mymaps?: string; // id of the delegation's Google My Maps map (shared with members only)
   brand?: { hotel?: string }; // the hotel's logo as a data URL (private seed only)
+  photosV?: string; // version of the company photo package (relay action "photos")
 }
 
 export interface Notice {

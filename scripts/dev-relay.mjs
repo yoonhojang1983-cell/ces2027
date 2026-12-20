@@ -3,7 +3,7 @@
 // with an in-memory store, and reads the private seed from ../private/seed.json.
 import { readFileSync, existsSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import vm from "node:vm";
 
 export function loadCore(root = process.cwd()) {
@@ -31,6 +31,10 @@ export function memoryStore(seedPath) {
     _captures: captures,
     members: () => seed().members,
     seed,
+    photos: () => {
+      const p = join(dirname(seedPath), "photos.json");
+      return existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : {};
+    },
     hash: (s) => createHash("sha256").update(s).digest("hex"),
     newToken: () => randomUUID() + randomUUID(),
     getSession: (h) => sessions.get(h) ?? null,

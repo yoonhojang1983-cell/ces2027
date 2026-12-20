@@ -1,2 +1,2 @@
-export const APP_VERSION = "0.3.10";
-export const APP_NEWS = "기업 대표 사진·영상 정리, CES 공식 부스 지도·지도 PDF 연결";
+export const APP_VERSION = "0.3.11";
+export const APP_NEWS = "기업 사진을 앱에 내장해 인터넷 없이도 표시";

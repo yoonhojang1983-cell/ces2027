@@ -29,6 +29,14 @@ describe.skipIf(!has)("relay core", () => {
     expect(relay.handle({ action: "seed", token: "forged" })).toEqual({ ok: false, error: "auth" });
   });
 
+  it("gives company photos only to a signed-in member", () => {
+    const { relay, login, as } = setup();
+    expect(relay.handle({ action: "photos" })).toEqual({ ok: false, error: "auth" });
+    const r = as(login("M04"))("photos");
+    expect(r.ok).toBe(true);
+    expect(typeof r.photos).toBe("object");
+  });
+
   it("rejects a Google account that is not registered", () => {
     const { relay } = setup();
     expect(relay.handle({ action: "login", idToken: "bad" }).error).toBe("bad_token");

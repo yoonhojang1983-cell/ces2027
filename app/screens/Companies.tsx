@@ -21,21 +21,23 @@ const FILTERS = [
 export function youtubeId(url?: string) {
   return url?.match(/(?:v=|youtu\.be\/|shorts\/|embed\/)([\w-]{11})/)?.[1];
 }
-// Pictures to try, best first: the chosen product photo, then the video still.
-const picsOf = (c: Company) => {
+// Pictures to try, best first: the copy kept on this device (works offline), the product photo on
+// the company's site, then the video still.
+const picsOf = (c: Company, kept?: string) => {
   const y = youtubeId(c.links?.video);
-  return [...new Set([c.links?.image, y && `https://i.ytimg.com/vi/${y}/mqdefault.jpg`].filter(Boolean) as string[])];
+  return [...new Set([kept, c.links?.image, y && `https://i.ytimg.com/vi/${y}/mqdefault.jpg`].filter(Boolean) as string[])];
 };
 const hasMedia = (l?: CompanyLinks) => !!l && !!(l.video || l.brochure || l.website || l.ces);
 
 /** A company picture: its photo, the video still if the photo will not load, and the name only when neither does. */
 function Tile({ c, big }: { c: Company; big?: boolean }) {
-  const pics = picsOf(c);
+  const { photos } = useApp();
+  const pics = picsOf(c, photos[c.id]);
   const [n, setN] = useState(0); // how many pictures failed (offline, removed, or refused by the site)
   const t = pics[n];
   const size = big ? "aspect-video w-full rounded-[20px]" : "h-[4.4rem] w-[5.6rem] rounded-2xl";
   if (t) {
-    const still = t.includes("i.ytimg.com");
+    const still = t.includes("i.ytimg.com") || (t.startsWith("data:") && !c.links?.image);
     return (
       <span className={`relative block shrink-0 overflow-hidden bg-night ${size}`}>
         <img key={t} src={t} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setN((k) => k + 1)} className="h-full w-full object-cover" />
@@ -145,14 +147,14 @@ export function Companies() {
 }
 
 export function CompanySheet({ id, onClose }: { id: string; onClose: () => void }) {
-  const { seed } = useApp();
+  const { seed, photos } = useApp();
   const nav = useNav();
   const c: Company | undefined = seed ? allCompanies(seed).find((x) => x.id === id) : undefined;
   const records = useLiveQuery(() => db.captures.where("companyId").equals(id).filter((x) => !x.deletedAt).toArray(), [id]) ?? [];
   if (!c) return null;
   return (
     <Sheet title={c.name} onClose={onClose}>
-      {picsOf(c).length > 0 &&
+      {picsOf(c, photos[c.id]).length > 0 &&
         (c.links?.video ? (
           <a href={c.links.video} target="_blank" rel="noopener noreferrer" aria-label={`${c.name} 소개 영상 보기(YouTube)`}>
             <Tile key={c.id} c={c} big />

@@ -33,6 +33,8 @@ interface Ctx {
   signOut: () => Promise<void>;
   refreshSeed: () => Promise<void>;
   refreshNews: () => Promise<void>;
+  /** Company photos kept on this device (company id → small WebP data URL). */
+  photos: Record<string, string>;
   memberName: (id: string) => string;
   /** The relay no longer accepts this device's session (expired or revoked): sign in again, records stay. */
   relogin: boolean;
@@ -51,6 +53,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [me, setMe] = useState<Member | null>(null);
   const [seed, setSeed] = useState<Seed | null>(null); // as planned
+  const [photos, setPhotos] = useState<Record<string, string>>({});
   const [mine, setMine] = useState<ScheduleEdit[]>([]); // my changes not yet seen back from the relay
   const [base, setBase] = useState<MapBase | null>(null);
   const [news, setNews] = useState<News | null>(null);
@@ -63,6 +66,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     (async () => {
       setMe(await getKv<Member | null>("me", null));
       setSeed(await getKv<Seed | null>("seed", null));
+      setPhotos((await getKv<{ v: string; map: Record<string, string> } | null>("photos", null))?.map ?? {});
       setNews(await getKv<News | null>("news", null));
       setMine(await getKv<ScheduleEdit[]>("myEdits", []));
       const saved = await getKv<Partial<Settings>>("settings", {});
@@ -105,6 +109,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
     await setKv("seedAt", Date.now());
     setSeed(r.seed);
   }, []);
+
+  // Company photos come as one package, downloaded once and again only when the admin changes them
+  // (the seed carries its version), so the hourly seed check stays small on roaming data.
+  useEffect(() => {
+    const v = seed?.photosV;
+    if (!ready || !me || !v || !navigator.onLine) return;
+    let gone = false;
+    void (async () => {
+      if ((await getKv<{ v: string } | null>("photos", null))?.v === v) return;
+      const r = await call<{ photos: Record<string, string> }>("photos").catch(() => null);
+      if (!r || gone) return;
+      await setKv("photos", { v, map: r.photos });
+      setPhotos(r.photos);
+    })();
+    return () => {
+      gone = true;
+    };
+  }, [ready, me, seed?.photosV, online]);
 
   // The admin's schedule and company changes reach phones by themselves: when the app opens or
   // comes back to the front, the seed is fetched again if the copy here is over an hour old.
@@ -231,8 +253,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ ready, me, seed: merged, planSeed: seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan }),
-    [ready, me, merged, seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan],
+    () => ({ ready, me, seed: merged, planSeed: seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos }),
+    [ready, me, merged, seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos],
   );
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }
