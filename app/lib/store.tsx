@@ -119,7 +119,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     void (async () => {
       if ((await getKv<{ v: string } | null>("photos", null))?.v === v) return;
       const r = await call<{ photos: Record<string, string> }>("photos").catch(() => null);
-      if (!r || gone) return;
+      // An empty answer means the package has not reached the relay yet: try again next time.
+      if (!r || gone || !Object.keys(r.photos ?? {}).length) return;
       await setKv("photos", { v, map: r.photos });
       setPhotos(r.photos);
     })();
