@@ -96,3 +96,21 @@ html.contrast .card, html.contrast .card-edge { box-shadow: 0 0 0 2px #3a4556; }
 
 /* Titles focused by script for screen readers show no ring (only keyboard targets do). */
 [tabindex="-1"]:focus { outline: none !important; box-shadow: none !important; }
+
+/* Page gutters: the content uses the whole width of a PC or a tablet held sideways. */
+@utility gut { padding-inline: var(--gut); }
+@utility bleed { margin-inline: calc(-1 * var(--gut)); }
+:root { --gut: 12px; }
+@media (min-width: 768px) { :root { --gut: 20px; } }
+@media (min-width: 1280px) { :root { --gut: 28px; } }
+
+/* Tab change: the new page slides in a little from the side of its menu item. */
+@keyframes page-in {
+  from { opacity: 0; transform: translate3d(calc(var(--dx, 0) * 28px), calc((1 - var(--dx, 0) * var(--dx, 0)) * 10px), 0); }
+  to { opacity: 1; transform: none; }
+}
+.page-in { animation: page-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+@media (prefers-reduced-motion: reduce) { .page-in { animation: none; } }
+/* The sliding page must never widen the page (a phone would then let it pan sideways). */
+html, body { overflow-x: clip; }
+main { overflow-x: clip; }

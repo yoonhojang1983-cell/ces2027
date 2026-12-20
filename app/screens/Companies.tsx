@@ -107,9 +107,9 @@ export function Companies() {
               {g.title}
               <span className="num text-[0.9rem] font-semibold text-muted">{g.items.length}개사</span>
             </h2>
-            <ul className={`m-0 list-none rounded-[22px] bg-white px-3 py-1 ring-1 ${g.mine ? "ring-navy/25" : "ring-ink/[0.06]"}`}>
+            <ul className={`m-0 list-none rounded-[22px] bg-white px-3 py-1 ring-1 md:grid md:grid-cols-2 md:gap-x-8 md:px-5 2xl:grid-cols-3 ${g.mine ? "ring-navy/25" : "ring-ink/[0.06]"}`}>
               {g.items.map((c) => (
-                <li key={c.id} className="border-t border-line first:border-0">
+                <li key={c.id} className="border-t border-line first:border-0 md:[&:nth-child(2)]:border-0 2xl:[&:nth-child(3)]:border-0">
                   <button onClick={() => nav.open({ kind: "company", id: c.id })} className="flex w-full items-center gap-3 py-3 text-left">
                     <Tile c={c} />
                     <span className="min-w-0 flex-1">

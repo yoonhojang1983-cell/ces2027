@@ -177,6 +177,11 @@ function Shell() {
   const lastBack = useRef(0);
   const tabRef = useRef(tab);
   tabRef.current = tab;
+  // The menu position of the tab shown before this one (for the slide direction).
+  // Worked out once per tab change, so a re-render mid-slide never changes its direction.
+  const pos = (x: Tab) => TABS.findIndex((t) => t.id === x);
+  const [slide, setSlide] = useState({ tab, first: true, dx: 0 });
+  if (slide.tab !== tab) setSlide({ tab, first: false, dx: Math.sign(pos(tab) - pos(slide.tab)) });
   useEffect(() => {
     if (overlay && !pushed.current) {
       history.pushState({ overlay: true }, "");
@@ -267,7 +272,7 @@ function Shell() {
       <div className="flex min-h-dvh flex-col">
         <header className="safe-top sticky top-0 z-30 bg-night/[0.97] text-white backdrop-blur-md">
           {/* Fixed pixel sizes: the bar must fit a 360px phone at every text size. */}
-          <div className="mx-auto flex h-[60px] max-w-5xl items-center gap-0.5 px-3">
+          <div className="gut flex h-[60px] items-center gap-0.5">
             <button onClick={() => setTab("home")} className="mr-auto flex h-[48px] min-w-0 flex-col items-start justify-center gap-[6px] px-1 leading-none md:flex-row md:items-center md:gap-3" aria-label="홈으로">
               {/* Official CES logo, unmodified; the year and place sit apart from it, not locked up with it. */}
               <img src={`${import.meta.env.BASE_URL}brand/ces-white.webp`} alt="CES" width={62} height={20} className="h-[18px] w-auto md:h-[20px]" />
@@ -298,12 +303,15 @@ function Shell() {
           )}
         </header>
 
-        <main className="mx-auto w-full max-w-5xl flex-1 px-3 pb-36 pt-4">
-          {tab === "home" && <Home />}
-          {tab === "plan" && <Plan />}
-          {tab === "record" && <Record shared={shared} />}
-          {tab === "companies" && <Companies />}
-          {tab === "summary" && <Summary />}
+        <main className="gut w-full flex-1 pb-36 pt-4">
+          {/* A new tab slides in from the side it lies on in the menu. */}
+          <div key={tab} className={slide.first ? "" : "page-in"} style={{ ["--dx" as string]: String(slide.dx) }}>
+            {tab === "home" && <Home />}
+            {tab === "plan" && <Plan />}
+            {tab === "record" && <Record shared={shared} />}
+            {tab === "companies" && <Companies />}
+            {tab === "summary" && <Summary />}
+          </div>
           <button onClick={up.check} className="mx-auto mt-6 block min-h-[3rem] px-4 text-[0.85rem] text-muted">
             v{APP_VERSION} · 새 버전 확인
             {up.checking === "latest" && " — 지금이 최신 버전이에요"}
@@ -315,7 +323,7 @@ function Shell() {
         </main>
 
         <nav className="safe-bottom fixed inset-x-0 bottom-0 z-30 bg-white/90 shadow-[0_-1px_0_rgba(11,27,51,0.08),0_-12px_30px_-18px_rgba(10,30,60,0.35)] backdrop-blur-xl" aria-label="주 메뉴">
-          <ul className="mx-auto m-0 grid max-w-5xl list-none grid-cols-5 p-0">
+          <ul className="mx-auto m-0 grid max-w-3xl list-none grid-cols-5 p-0">
             {TABS.map((t) =>
               t.id === "record" ? (
                 <li key={t.id} className="flex justify-center">

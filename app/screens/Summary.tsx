@@ -44,7 +44,7 @@ export function Summary() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6">
       <Section title="보내기">
         <p className="m-0 mb-3 text-[1.1rem] font-bold">{sendSentence(sync.waiting, sync.sent, online, sync.originals)}</p>
         <Button tone="secondary" disabled={!online || sync.waiting === 0 || sending} onClick={sendNow}>

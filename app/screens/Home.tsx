@@ -62,19 +62,20 @@ function apart(a: { lat: number; lng: number }, b: { lat: number; lng: number })
   return { m, dir };
 }
 
-const MODES: { m: Mode; icon: string; title: string; sub: string }[] = [
-  { m: "field", icon: "sun", title: "현장", sub: "일과 중 동선·체크인" },
-  { m: "review", icon: "moon", title: "정리", sub: "일과 후 보내기·요약" },
+const MODES: { m: Mode; title: string; sub: string }[] = [
+  { m: "field", title: "현장", sub: "동선·체크인" },
+  { m: "review", title: "정리", sub: "보내기·요약" },
 ];
 
-/** Field or review: both meanings are written on the switch, so nobody has to press it to find out. */
+/** Field or review: a slim switch that says what each is for, so nobody has to press it to find out. */
 function ModeBar({ day }: { day: Day }) {
   const idx = day.mode === "field" ? 0 : 1;
+  const manual = day.chosen && day.mode !== day.auto;
   return (
-    <div className="-mx-3 -mt-4 bg-night px-3 pb-3 pt-1 text-white">
-      <div className="mx-auto max-w-5xl md:flex md:items-center md:gap-5">
-        <div role="radiogroup" aria-label="화면 모드" className="relative grid grid-cols-2 rounded-[18px] bg-white/[0.06] p-1 ring-1 ring-inset ring-white/10 md:w-[34rem] md:shrink-0">
-          <span aria-hidden className="seg-thumb pointer-events-none absolute bottom-1 left-1 top-1 w-[calc(50%-4px)] rounded-[14px] bg-white shadow-[0_1px_2px_rgba(0,0,0,0.25),0_6px_16px_rgba(0,0,0,0.22)]" style={{ transform: `translateX(${idx * 100}%)` }} />
+    <div className="bleed -mt-4 bg-night pb-2.5 pt-1.5 text-white">
+      <div className="gut flex items-center gap-2">
+        <div role="radiogroup" aria-label="화면 모드" className="relative grid min-w-0 flex-1 grid-cols-2 rounded-full bg-white/[0.07] p-[3px] ring-1 ring-inset ring-white/10 md:max-w-[26rem] md:flex-none md:basis-[26rem]">
+          <span aria-hidden className="seg-thumb pointer-events-none absolute bottom-[3px] left-[3px] top-[3px] w-[calc(50%-3px)] rounded-full bg-white shadow-[0_1px_2px_rgba(0,0,0,0.25),0_4px_12px_rgba(0,0,0,0.2)]" style={{ transform: `translateX(${idx * 100}%)` }} />
           {MODES.map((x) => {
             const on = day.mode === x.m;
             return (
@@ -82,32 +83,28 @@ function ModeBar({ day }: { day: Day }) {
                 key={x.m}
                 role="radio"
                 aria-checked={on}
+                aria-label={`${x.title}: ${x.sub}`}
                 onClick={() => day.setMode(x.m)}
-                className={`press-flat relative z-[1] flex min-h-[3.6rem] items-center gap-2 rounded-[14px] px-2.5 py-2 text-left transition-colors duration-200 ${on ? "text-night" : "text-white/80"}`}
+                className={`press-flat relative z-[1] flex min-h-11 min-w-0 items-center justify-center whitespace-nowrap rounded-full px-2 transition-colors duration-200 ${on ? "text-night" : "text-white/90"}`}
               >
-                <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${on ? (x.m === "field" ? "bg-[#fff1e6] text-ember" : "bg-[#e8eefb] text-navy") : "bg-white/[0.08] text-white/80"}`}>
-                  <Icon name={x.icon} size={20} />
-                </span>
-                <span className="min-w-0 leading-tight">
-                  <b className="block text-[1.05rem]">{x.title}</b>
-                  <span className={`block text-[0.78rem] font-medium leading-snug ${on ? "text-night/65" : "text-white/75"}`}>{x.sub}</span>
+                <span className="inline-flex min-w-0 items-baseline gap-1.5">
+                  <b className={`text-[0.98rem] ${on ? (x.m === "field" ? "text-ember" : "text-navy") : ""}`}>{x.title}</b>
+                  {/* On a narrow phone with the extra button the short purpose moves out of the way. */}
+                  <span className={`truncate text-[0.76rem] font-semibold ${on ? "text-night/70" : "text-white/70"} ${manual ? "hidden min-[400px]:inline" : ""}`}>{x.sub}</span>
                 </span>
               </button>
             );
           })}
         </div>
-        <p className="m-0 mt-2 flex min-h-[2.25rem] flex-wrap items-center gap-x-2 px-1 text-[0.85rem] text-white/65 md:mt-0">
-          {day.chosen && day.mode !== day.auto ? (
-            <>
-              직접 고른 화면이에요.
-              <button onClick={day.autoAgain} className="min-h-[2.25rem] rounded-full px-2 font-bold text-sky underline underline-offset-4">
-                시간에 맞춰 자동으로
-              </button>
-            </>
-          ) : (
-            <>{day.mode === "field" ? "오늘 일정이 끝나면 저절로 정리 화면으로 바뀌어요." : "오늘 일정이 끝나 정리 화면이에요. 다음 날 아침엔 현장으로 바뀌어요."}</>
-          )}
-        </p>
+        {manual ? (
+          <button onClick={day.autoAgain} className="press-flat min-h-11 shrink-0 whitespace-nowrap rounded-full px-3 text-[0.8rem] font-bold text-sky ring-1 ring-inset ring-white/15" aria-label="직접 고른 화면이에요. 시간에 맞춰 자동 전환으로 되돌리기">
+            자동 전환
+          </button>
+        ) : (
+          <p className="m-0 hidden text-[0.82rem] text-white/70 md:block">
+            {day.mode === "field" ? "일정이 끝나면 저절로 정리 화면으로 바뀌어요." : "다음 날 아침엔 현장 화면으로 바뀌어요."}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -150,9 +147,9 @@ function Field({ day }: { day: Day }) {
   const korea = (clock.minutes + 17 * 60) % (24 * 60);
 
   return (
-    <div className="-mx-3 flex flex-col">
-      <div className="relative">
-        <CityMap base={base!} stops={stops} mates={mates} next={headIdx} done={v.preview ? 0 : headIdx} className="h-[44dvh] min-h-[300px]" inset={{ top: 84, bottom: 92, left: 16, right: 16 }} label={`오늘 동선과 동료 위치 지도. 들르는 곳 ${stops.length}곳`}>
+    <div className="bleed flex flex-col lg:mx-0 lg:mt-4 lg:grid lg:grid-cols-[minmax(0,1.3fr)_minmax(25rem,1fr)] lg:items-start lg:gap-6">
+      <div className="relative lg:sticky lg:top-[76px] lg:overflow-hidden lg:rounded-[28px] lg:shadow-[0_24px_60px_-34px_rgba(10,30,60,0.7)]">
+        <CityMap base={base!} stops={stops} mates={mates} next={headIdx} done={v.preview ? 0 : headIdx} className="h-[44dvh] min-h-[300px] lg:h-[calc(100dvh-236px)] lg:min-h-[320px]" inset={{ top: 84, bottom: 92, left: 16, right: 16 }} label={`오늘 동선과 동료 위치 지도. 들르는 곳 ${stops.length}곳`}>
           <button onClick={() => nav.open({ kind: "mates" })} className="press-flat absolute inset-0 z-0" aria-label="지도 크게 보기" />
           <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-night from-15% to-transparent" />
           <div className="absolute left-4 top-3 text-white">
@@ -175,7 +172,7 @@ function Field({ day }: { day: Day }) {
         </CityMap>
       </div>
 
-      <div className="relative z-10 -mt-7 flex flex-col gap-4 rounded-t-[28px] bg-paper px-3 pb-2 pt-4">
+      <div className="gut relative z-10 -mt-7 flex flex-col gap-4 rounded-t-[28px] bg-paper pb-2 pt-4 lg:mt-0 lg:rounded-none lg:bg-transparent lg:px-0 lg:pt-0">
         {pinned.slice(0, 2).map((n) => (
           <button key={n.id} onClick={() => nav.open({ kind: "notices" })} className={`rounded-[20px] p-4 text-left ring-1 ${n.important || n.sos ? "bg-[#fff4f2] ring-alert/40" : "bg-white ring-ink/10"}`}>
             <span className="mb-1 flex items-center gap-2">
@@ -330,7 +327,7 @@ export function DayStrip({ day, active }: { day: Day; active?: number }) {
         <h2 className="m-0 sec-title">오늘 동선</h2>
         <span className="text-[0.9rem] text-muted">{v.stops.length - 1}번 이동</span>
       </div>
-      <ol className="scroll-x -mx-3 m-0 flex list-none gap-2 overflow-x-auto px-3 pb-1">
+      <ol className="scroll-x bleed gut my-0 flex list-none gap-2 overflow-x-auto pb-1 lg:mx-0 lg:px-0">
         {v.stops.map((st, i) => {
           const prev = v.stops[i - 1];
           const at = st.key === "hotel" ? (i === 0 ? v.items[0]?.start : undefined) : first(st.key)?.start;
@@ -381,8 +378,8 @@ function Review({ day }: { day: Day }) {
   const photos = today.filter((c) => c.thumb).slice(0, 8);
 
   return (
-    <div className="-mx-3 flex flex-col">
-      <div className="relative h-[36dvh] min-h-[260px] overflow-hidden bg-night">
+    <div className="bleed flex flex-col">
+      <div className="relative h-[36dvh] min-h-[260px] overflow-hidden bg-night lg:h-[30dvh]">
         <img src={art("art/hero-night.webp")} alt="" className="absolute inset-0 h-full w-full object-cover object-[50%_40%] opacity-80" />
         <div className="absolute inset-0 bg-gradient-to-b from-night/70 via-transparent to-night" />
         <div className="absolute bottom-10 left-4 right-4 text-white">
@@ -393,8 +390,8 @@ function Review({ day }: { day: Day }) {
         </div>
       </div>
 
-      <div className="relative z-10 -mt-7 flex flex-col gap-4 rounded-t-[28px] bg-paper px-3 pb-2 pt-4">
-        <dl className="m-0 grid grid-cols-3 rounded-[22px] bg-white py-4 card-edge">
+      <div className="gut relative z-10 -mt-7 flex flex-col gap-4 rounded-t-[28px] bg-paper pb-2 pt-4 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6">
+        <dl className="m-0 grid grid-cols-3 rounded-[22px] lg:col-span-2 bg-white py-4 card-edge">
           {(
             [
               ["방문", `${done}/${visits.length}`],
