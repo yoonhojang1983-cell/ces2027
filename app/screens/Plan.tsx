@@ -141,29 +141,23 @@ export function Plan() {
       {hang &&
         createPortal(
           <button type="button" onClick={() => nav.open({ kind: "editItem", date: d })} aria-label={`${d.split("/")[0]}월 ${d.split("/")[1]}일 일정 추가`} className="add-bubble">
-            {/* Body and tail are one outline, so the bubble reads as a single shape (one stroke, one shadow). */}
-            <svg className="add-bubble-shape" viewBox="0 0 60 62" preserveAspectRatio="none" aria-hidden="true">
-              <defs>
-                <linearGradient id="add-bubble-fill" x1="0" y1="0" x2="0.35" y2="1">
-                  <stop offset="0" stopColor="#2a6bc0" />
-                  <stop offset="0.55" stopColor="#164584" />
-                  <stop offset="1" stopColor="var(--color-navy)" />
-                </linearGradient>
-              </defs>
-              <path
-                d="M18 2H42A16 16 0 0 1 58 18V34A16 16 0 0 1 42 50H26C21 55 14 59 5 60C8 56 9.5 52 8.5 47.5C4.5 44.5 2 39.5 2 34V18A16 16 0 0 1 18 2Z"
-                fill="url(#add-bubble-fill)"
-                stroke="#fff"
-                strokeWidth="2"
-                strokeLinejoin="round"
-                vectorEffect="non-scaling-stroke"
-              />
-              <path d="M18 4.5H42A13.5 13.5 0 0 1 55.5 18" fill="none" stroke="rgba(255,255,255,.28)" strokeWidth="1" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            {/* A raised white key with a calendar and an orange "+" badge: reads as "add to the schedule" on the
+                dark date bar and on the light page alike. */}
+            <svg className="add-bubble-cal" viewBox="0 0 28 28" aria-hidden="true">
+              <rect x="3" y="5" width="20" height="19" rx="4" fill="#fff" stroke="var(--color-navy)" strokeWidth="2" />
+              <path d="M3 9a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v2H3z" fill="var(--color-navy)" />
+              <path d="M8 3v4M18 3v4" stroke="var(--color-navy)" strokeWidth="2" strokeLinecap="round" />
+              <g fill="var(--color-navy)" opacity=".5">
+                <circle cx="8" cy="15" r="1.3" />
+                <circle cx="13" cy="15" r="1.3" />
+                <circle cx="18" cy="15" r="1.3" />
+                <circle cx="8" cy="19.5" r="1.3" />
+                <circle cx="13" cy="19.5" r="1.3" />
+              </g>
+              <circle cx="21.5" cy="21.5" r="6.5" fill="var(--color-ember)" stroke="#fff" strokeWidth="2" />
+              <path d="M21.5 18.6v5.8M18.6 21.5h5.8" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
             </svg>
-            <span className="add-bubble-in">
-              <Icon name="plus" size={20} />
-              <span>일정</span>
-            </span>
+            <span>일정</span>
           </button>,
           hang,
         )}
