@@ -5,6 +5,7 @@ import { call, RelayError } from "./relay";
 import { flush, onSyncChange, startSync, syncState, type SyncState } from "./sync";
 import { applyEdits } from "./edits";
 import { mapsComplete } from "./ces";
+import { forgetExhibitors, type ExPack } from "./exhibitors";
 import { settledEvals } from "./evals";
 import { enqueue, uid } from "./sync";
 import type { EvalRow, PickRow, MapBase, Member, News, OfficialMap, ScheduleEdit, Seed } from "./types";
@@ -149,6 +150,25 @@ export function AppProvider({ children }: { children: ReactNode }) {
       gone = true;
     };
   }, [ready, me, seed?.photosV, online, packTick]);
+
+  // The full CES exhibitor directory (about 300 KB), same rule: once per version, searched in the
+  // add-a-booth sheet. Kept only in the device store, never in React state.
+  useEffect(() => {
+    const v = seed?.exhibitorsV;
+    if (!ready || !me || !v || !navigator.onLine) return;
+    let gone = false;
+    void (async () => {
+      if ((await getKv<{ v: string } | null>("exhibitors", null))?.v === v) return;
+      const r = await call<{ exhibitors: ExPack; v?: string }>("exhibitors").catch(() => null);
+      const ok = r && r.v === v && r.exhibitors && Array.isArray(r.exhibitors.rows) && r.exhibitors.rows.length > 0 && r.exhibitors.rows.every((x) => Array.isArray(x) && typeof x[0] === "string" && typeof x[1] === "string");
+      if (!ok || gone) return;
+      await setKv("exhibitors", { v, data: r.exhibitors });
+      forgetExhibitors();
+    })();
+    return () => {
+      gone = true;
+    };
+  }, [ready, me, seed?.exhibitorsV, online, packTick]);
 
   // The official campus maps follow the same rule (about 1.5 MB, once per version).
   useEffect(() => {

@@ -3,7 +3,7 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { CityMap, type Mate } from "../components/CityMap";
 import { Icon } from "../components/Icon";
-import { Button, Pill, Sheet } from "../components/ui";
+import { Button, Pill, Sheet, toast } from "../components/ui";
 import { art, endOf, stopIndexFor, useDay, VENUE_ART, venueLogo, type Mode, useClock } from "../lib/day";
 import { db } from "../lib/db";
 import { memberXY, placeStops, stopXY } from "../lib/geo";
@@ -132,11 +132,35 @@ export function Home() {
 type Day = ReturnType<typeof useDay>;
 
 function Field({ day }: { day: Day }) {
-  const { seed, base, me, news, memberName, settings } = useApp();
+  const { seed, base, me, news, memberName, settings, editPlan } = useApp();
   const nav = useNav();
   const { view, clock } = day;
   const v = view!;
   const { checks, check } = useChecks();
+  // "미방문 · 일정 빼기": the same as 이 일정 취소 in the edit sheet, one tap from the field card.
+  const [skipping, setSkipping] = useState(false);
+  async function skip(s: ScheduleItem) {
+    // What the evening briefing does with it: a planned visit stays as not visited; an item added on
+    // site or a tour simply goes.
+    const planned = (s.kind === "방문" || s.kind === "필수") && !(s.edited && !s.edited.from);
+    const after = planned ? "저녁 회의 브리핑에는 미방문으로 남아요." : "저녁 회의 브리핑에서도 빠져요.";
+    if (!window.confirm(`'${s.title}'에 가지 않고 ${me?.team}조 일정에서 뺄까요?\n${me?.team}조 모두의 일정에서 빠지고, ${after}`)) return;
+    setSkipping(true);
+    try {
+      await editPlan({ schedule: s.id, deleted: true });
+      // Undo: an item as planned goes back to the plan; one already changed or added on site is saved
+      // again as it was (the latest change wins, so it is no longer taken off).
+      const undo = () =>
+        void (s.edited ? editPlan({ schedule: s.id, date: s.date, start: s.start, minutes: s.minutes, kind: s.kind, title: s.title, place: s.place, note: s.note }) : editPlan({ schedule: s.id, reset: true }))
+          .then(() => toast("일정을 되돌렸어요."))
+          .catch(() => toast("되돌리지 못했어요. 일정 탭의 [고치기]에서 되돌려 주세요."));
+      toast(`${s.title}을(를) 일정에서 뺐어요. 다음 일정으로 넘어가요.`, undo);
+    } catch {
+      toast("일정에서 빼지 못했어요. 한 번 더 눌러 주세요.");
+    } finally {
+      setSkipping(false);
+    }
+  }
   const arrival = useTeamArrival(checks);
   const { mates } = useEveryone();
   const stops = useMemo(() => (base && seed ? placeStops(base, seed, v.stops) : []), [base, seed, v.stops]);
@@ -251,9 +275,19 @@ function Field({ day }: { day: Day }) {
             {!v.preview &&
               CHECK_KINDS.has(main.kind) &&
               (!arrival(main.id) ? (
-                <Button big tone="ember" className="mt-4 w-full" onClick={() => check(main, "arrive")}>
-                  도착했어요
-                </Button>
+                // A planned booth either gets visited (check in) or is given up on site: taking it off
+                // the team's schedule moves the card on to the next one, and the briefing lists it as not visited.
+                <div className="mt-4 grid grid-cols-[1.7fr_1fr] gap-2">
+                  <Button big tone="ember" className="w-full" disabled={skipping} onClick={() => check(main, "arrive")}>
+                    도착했어요
+                  </Button>
+                  <Button big tone="secondary" className="w-full !px-2" disabled={skipping} onClick={() => void skip(main)} aria-label={`${main.title} 방문하지 않고 일정에서 빼기`}>
+                    <span className="flex flex-col items-center leading-tight">
+                      <span>미방문</span>
+                      <span className="text-[0.8rem] font-semibold text-muted">일정 빼기</span>
+                    </span>
+                  </Button>
+                </div>
               ) : !arrival(main.id)!.left ? (
                 <>
                   {arrival(main.id)!.by !== me!.id && (

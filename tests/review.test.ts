@@ -138,6 +138,20 @@ describe("the evening briefing", () => {
     expect(day.loose.map((r) => r.id)).toEqual(["0107-M04-x-4"]);
   });
 
+  it("keeps a planned visit taken off the schedule as not visited (unless checked in), and drops an added one taken off", () => {
+    const off = (s: Seed["schedule"][number]) => ({ ...s, cancelled: true, edited: { by: "M01", at: 3, from: s } });
+    const sSeed = { ...seed, schedule: seed.schedule.map((s) => (s.id === "S2" ? off(s) : s.id === "X1" ? { ...s, cancelled: true } : s)) } as typeof seed;
+    const a = buildDay(sSeed, "1/7", [], [], {}, undefined, undefined, []).teams.find((t) => t.team === "A")!;
+    const two = a.planned.find((b) => b.company.name === "Test Co Two")!;
+    expect(two).toBeDefined();
+    expect(two.arrive).toBeUndefined();
+    expect(a.bundles.map((b) => b.company.name)).not.toContain("Test Booth Found");
+    // A member checked in while another, offline, took it off: the visit stands.
+    const checkins: CheckinRow[] = [{ member: "M02", schedule: "S2", arrive: T(10, 0) }];
+    const b = buildDay(sSeed, "1/7", [], checkins, {}, undefined, undefined, []).teams.find((t) => t.team === "A")!;
+    expect(b.planned.find((x) => x.company.name === "Test Co Two")!.arrive).toBe(T(10, 0));
+  });
+
   it("uses the other team's own schedule changes when given", () => {
     const bSeed = { ...seed, schedule: [...seed.schedule, { id: "X2", date: "1/7", team: "B", kind: "방문", start: "13:00", minutes: 20, title: "Other Team Find", place: "Venetian Hall G 55555", note: "", edited: { by: "M04", at: 2 } }] } as typeof seed;
     const day = buildDay(seed, "1/7", [], [], {}, "M01", "A", [], (t) => (t === "B" ? bSeed : seed));

@@ -5,6 +5,7 @@ import { Icon } from "../components/Icon";
 import { Button, Sheet, toast } from "../components/ui";
 import { changeText } from "../lib/edits";
 import { allCompanies, boothOf } from "../lib/plan";
+import { loadExhibitors, norm, onExhibitors, searchExhibitors, type ExHit, type ExPack } from "../lib/exhibitors";
 import { useChecks } from "../lib/checkins";
 import { useApp } from "../lib/store";
 import { useVisitNow } from "../lib/visit";
@@ -51,6 +52,43 @@ export function EditItem({ id, date, visit, arrive, onClose }: { id?: string; da
     if (!id && visit && arrive && open && !touched.current && !building) setBuilding(split(open.item.place).building);
   }, [id, visit, arrive, open, building]);
   const companies = useMemo(() => (seed ? allCompanies(seed) : []), [seed]);
+  // Name search: our own list first, then the whole CES directory (stored on the phone, so offline too).
+  const [ex, setEx] = useState<ExPack | null | undefined>(undefined);
+  useEffect(() => {
+    let gone = false;
+    const read = () => void loadExhibitors().then((x) => !gone && setEx(x));
+    read();
+    const off = onExhibitors(read); // the list arrived while this sheet is open
+    return () => {
+      gone = true;
+      off();
+    };
+  }, []);
+  const [sug, setSug] = useState(false);
+  const q = title.trim();
+  const isBoothQ = /^\d{3,6}$/.test(q);
+  const planHits = useMemo(() => {
+    if (!sug || (!isBoothQ && norm(q).length < 2)) return [];
+    const k = norm(q);
+    const found = companies.filter((c) => (isBoothQ ? !!c.booth?.startsWith(q) : norm(c.name).includes(k)));
+    // The name or booth typed in full first.
+    const exact = (c: (typeof companies)[number]) => (isBoothQ ? c.booth === q : norm(c.name).startsWith(k));
+    return [...found.filter(exact), ...found.filter((c) => !exact(c))].slice(0, 3);
+  }, [sug, q, isBoothQ, companies]);
+  const exHits = useMemo(() => {
+    if (!sug || !ex) return [];
+    const mine = new Set(planHits.map((c) => norm(c.name) + "|" + (c.booth ?? "")));
+    return searchExhibitors(ex.rows, q, 10)
+      .filter((h) => !mine.has(norm(h.name) + "|" + h.booth))
+      .slice(0, 8 - planHits.length);
+  }, [sug, ex, q, planHits]);
+  function pickHit(h: ExHit) {
+    setTitle(h.name);
+    setBooth(/^\d{4,6}$/.test(h.booth) ? h.booth : "");
+    if (h.place) setBuilding(h.place);
+    touched.current = true;
+    setSug(false);
+  }
 
   if (!seed || !me) return null;
   const team = `${me.team}조`;
@@ -159,14 +197,51 @@ export function EditItem({ id, date, visit, arrive, onClose }: { id?: string; da
         )}
 
         <label className="flex flex-col gap-1.5">
-          <span className="font-bold">{isVisit ? "기업 이름 (목록에서 고르면 부스가 채워져요)" : "이름 (기업명이면 목록에서 고르면 부스가 채워져요)"}</span>
-          <input list="edit-companies" value={title} onChange={(e) => pickTitle(e.target.value)} className={field} placeholder={isVisit ? "예: 기업명 (목록에 없으면 그대로 적기)" : "예: 기업명, 점심, 재방문"} />
-          <datalist id="edit-companies">
-            {companies.map((c) => (
-              <option key={c.id + c.status} value={c.name} />
-            ))}
-          </datalist>
+          <span className="font-bold">{isVisit ? "기업 이름 또는 부스 번호" : "이름 (기업은 이름·부스 번호로 찾으면 부스가 채워져요)"}</span>
+          <input
+            value={title}
+            autoComplete="off"
+            onChange={(e) => {
+              pickTitle(e.target.value);
+              setSug(true);
+            }}
+            onKeyDown={(e) => e.key === "Escape" && setSug(false)}
+            onFocus={() => setSug(true)}
+            className={field}
+            placeholder={isVisit ? "예: 영문 기업명 앞 글자, 부스 번호 5자리" : "예: 기업명, 부스 번호, 점심, 재방문"}
+            aria-describedby="edit-find-note"
+          />
         </label>
+        {(planHits.length > 0 || exHits.length > 0) && (
+          <ul className="m-0 -mt-2 list-none overflow-hidden rounded-2xl bg-white p-0 card-edge" aria-label="찾은 기업">
+            {planHits.map((c) => (
+              <li key={c.id + c.status} className="border-b border-line last:border-0">
+                <button type="button" onClick={() => { pickTitle(c.name); setSug(false); }} className="press-flat flex min-h-[3.3rem] w-full flex-col items-start justify-center px-4 py-2 text-left">
+                  <b className="text-[1rem]">{c.name}</b>
+                  <span className="text-[0.86rem] text-muted">
+                    <span className="font-bold text-navy">우리 목록</span> · {[c.hall && c.hall !== "미확인" ? c.hall : "", c.booth && c.booth !== "미확인" ? `부스 ${c.booth}` : ""].filter(Boolean).join(" · ")}
+                  </span>
+                </button>
+              </li>
+            ))}
+            {exHits.map((h) => (
+              <li key={h.id + h.booth} className="border-b border-line last:border-0">
+                <button type="button" onClick={() => pickHit(h)} className="press-flat flex min-h-[3.3rem] w-full flex-col items-start justify-center px-4 py-2 text-left">
+                  <b className="text-[1rem]">{h.name}</b>
+                  <span className="text-[0.86rem] text-muted">{[h.place, h.booth && `부스 ${h.booth}${h.more ? ` 외 ${h.more}개` : ""}`].filter(Boolean).join(" · ") || "장소 미공개"}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p id="edit-find-note" className="m-0 -mt-2 text-[0.85rem] text-muted">
+          {sug && ex && !planHits.length && !exHits.length && (isBoothQ || norm(q).length >= 2) ? "찾는 기업이 목록에 없어요. 이름을 그대로 적어 저장해도 돼요. " : ""}
+          {ex
+            ? `CES 2027 참가기업 ${ex.n.toLocaleString()}개사(${Number(ex.at.slice(5, 7))}/${Number(ex.at.slice(8, 10))} 기준)에서 2글자 이상 또는 부스 번호 3자리 이상으로 찾아요.`
+            : ex === null
+              ? "전체 참가기업 목록을 아직 받지 못했어요. 인터넷에 연결되면 저절로 받아요. 지금은 우리 목록에서만 찾아요."
+              : ""}
+        </p>
 
         <fieldset className="m-0 border-0 p-0">
           <legend className="mb-2 font-bold">건물</legend>

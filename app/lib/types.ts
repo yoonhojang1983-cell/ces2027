@@ -112,6 +112,7 @@ export interface Seed {
   brand?: { hotel?: string }; // the hotel's logo as a data URL (private seed only)
   photosV?: string; // version of the company photo package (relay action "photos")
   mapsV?: string; // version of the official campus map package (relay action "maps")
+  exhibitorsV?: string; // version of the full CES exhibitor directory (relay action "exhibitors")
 }
 
 /** An official CES campus map kept on the device: its PDF pages as images. */

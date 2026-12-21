@@ -107,10 +107,14 @@ export function buildDay(seed: Seed, date: string, captures: ReviewCapture[], ch
     // Tour stops are kept apart: a company also visited on its own keeps its own slide.
     const stops = new Map<string, { b: Bundle; tour: TourDay }>();
     // The other team's schedule with its own on-site changes (this phone only applies its own team's).
-    for (const s of daySchedule(seedFor?.(team) ?? seed, team, date)) {
+    // A planned visit taken off the schedule on site ("일정 빼기") stays in, as not visited; an item
+    // added on site and then taken off, or a tour taken off, leaves no trace. A check-in on it still
+    // counts: the team was there (one member checked in while another, offline, took it off).
+    for (const s of daySchedule(seedFor?.(team) ?? seed, team, date, true)) {
       if (!VISIT.has(s.kind)) continue;
-      const a = teamArrival(checkins, isMine ? mine : {}, members, isMine ? meId : undefined, s.id);
       const added = !!s.edited && !s.edited.from;
+      if (s.cancelled && (added || s.kind === "투어")) continue;
+      const a = teamArrival(checkins, isMine ? mine : {}, members, isMine ? meId : undefined, s.id);
       if (s.kind === "투어") {
         const tid = tourOf(s);
         if (!tid) continue;
