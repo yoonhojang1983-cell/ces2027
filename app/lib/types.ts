@@ -161,6 +161,23 @@ export interface News {
   checkins: CheckinRow[];
   edits?: ScheduleEdit[];
   evals?: EvalRow[];
+  picks?: PickRow[];
+}
+
+/** A team's choice at the meeting: a company with no score (tech-tour stop, booth named on site) worth seeing again. */
+export interface PickRow {
+  team: string;
+  company: string;
+  name?: string;
+  on: boolean;
+  date: string;
+  by: string;
+  at: number;
+  rev?: string;
+  // On this phone only, until the relay shows the choice:
+  sent?: boolean;
+  sentAt?: number;
+  refused?: boolean;
 }
 
 /** A team's agreed field re-score of one company, entered at the daily meeting (latest save wins). */

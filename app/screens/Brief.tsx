@@ -10,6 +10,7 @@ import { evalKey, FACTORS, gradeOf, useEvals } from "../lib/evals";
 import { applyEdits } from "../lib/edits";
 import { daySchedule, tripDates } from "../lib/plan";
 import { buildDay, reviewFile, scorable, useReview, type Bundle, type ReviewCapture, type TourDay } from "../lib/review";
+import { setPick, usePicks } from "../lib/picks";
 import { useApp } from "../lib/store";
 import { dateKey, dateLabel, hhmm, lvNow, toMinutes } from "../lib/time";
 import type { EvalRow } from "../lib/types";
@@ -34,6 +35,7 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
   useWakeLock(true);
   const { checks } = useChecks();
   const { evals, local, relay } = useEvals();
+  const picks = usePicks();
   const [date, setDate] = useState(first);
   const [teamPick, setTeamPick] = useState<"all" | "A" | "B">("all");
   const { captures, edits, at, state, reload } = useReview(date);
@@ -74,11 +76,13 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
     const minuteOf = (ms?: number) => (ms ? lvNow(ms).minutes : undefined);
     // Each team's day in order: company visits and tours together.
     type Entry = { kind: "visit"; b: Bundle; at: number } | { kind: "tour"; x: TourDay; at: number };
+    // The plan first (in the order visited), then visits off the plan, then the tech tours.
+    const groupOf = (e: Entry) => (e.kind === "tour" ? 2 : e.b.planned ? 0 : 1);
     const entriesOf = (t: (typeof teams)[number]): Entry[] =>
       [
         ...t.bundles.map((b): Entry => ({ kind: "visit", b, at: minuteOf(b.arrive) ?? minuteOf(b.records[0]?.createdAt) ?? (b.start ? toMinutes(b.start) : 24 * 60) })),
         ...toursOf(t).map((x): Entry => ({ kind: "tour", x, at: minuteOf(x.arrive) ?? toMinutes(x.start) })),
-      ].sort((p, q) => p.at - q.at);
+      ].sort((p, q) => groupOf(p) - groupOf(q) || p.at - q.at);
     const tourName = (x: TourDay) => {
       const t = seed.tours?.[x.id];
       return t ? `테크투어 ${t.no} ${t.theme}` : x.title;
@@ -105,7 +109,8 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
           <div className="bs-agenda" style={{ gridTemplateColumns: `repeat(${teams.length}, minmax(0,1fr))` }}>
             {teams.map((t) => {
               const seen = new Set(t.bundles.map((b) => b.company.id));
-              const rows: ReactNode[] = entriesOf(t).map((e) =>
+              const es = entriesOf(t);
+              const row = (e: Entry): ReactNode =>
                 e.kind === "visit" ? (
                   <li key={e.b.company.id}>
                     <span className="t num">{e.at < 24 * 60 ? hhmm(e.at) : "계획 외"}</span>
@@ -124,21 +129,42 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
                     </span>
                     <span className="s num">기록 {e.x.records.length + e.x.stops.reduce((n, b) => n + b.records.length, 0)}</span>
                   </li>
-                ),
-              );
-              for (const b of t.planned) if (!seen.has(b.company.id)) rows.push(
-                <li key={b.company.id} className="off">
-                  <span className="t num">{b.start}</span>
-                  <span className="min-w-0">{b.company.name}<span className="s">{[b.company.product, b.booth && `부스 ${b.booth}`].filter(Boolean).join(" · ")}</span></span>
-                  <span className="s num">미방문</span>
-                </li>,
-              );
+                );
+              // Planned and visited, planned and not visited (dimmed), then off the plan and the tours.
+              // When the column is full, the companies not visited share one line.
+              const missed = t.planned.filter((b) => !seen.has(b.company.id));
+              const fold = es.length + missed.length > 7 && missed.length > 1;
+              const done = es.filter((e) => groupOf(e) === 0).map(row);
+              const rest: ReactNode[] = [
+                ...(fold
+                  ? [
+                      <li key="missed" className="off">
+                        <span className="t">미방문</span>
+                        <span className="min-w-0">{missed.length}개사<span className="s">{missed.map((b) => b.company.name).join(", ")}</span></span>
+                        <span />
+                      </li>,
+                    ]
+                  : missed.map((b) => (
+                      <li key={b.company.id} className="off">
+                        <span className="t num">{b.start}</span>
+                        <span className="min-w-0">{b.company.name}<span className="s">{[b.company.product, b.booth && `부스 ${b.booth}`].filter(Boolean).join(" · ")}</span></span>
+                        <span className="s num">미방문</span>
+                      </li>
+                    ))),
+                ...es.filter((e) => groupOf(e) > 0).map(row),
+              ];
+              // Seven lines a column. Over that, the visited plan rows give way first (they have their own
+              // slides), with a line saying how many are left out; the other kinds each keep their lines.
+              const MAX = 7;
+              const keep = done.length + rest.length > MAX ? Math.max(1, MAX - 1 - rest.length) : done.length;
+              const more = (n: number) => <li key="more" className="off"><span /><span className="s">외 {n}개사</span><span /></li>;
+              let rows: ReactNode[] = keep < done.length ? [...done.slice(0, keep), more(done.length - keep), ...rest] : [...done, ...rest];
+              if (rows.length > MAX) rows = [...rows.slice(0, MAX - 2), <li key="more2" className="off"><span /><span className="s">외 {rows.length - MAX + 2}건</span><span /></li>, rows[rows.length - 1]];
               return (
                 <div key={t.team}>
                   <h3 className="bs-h3">{t.team}조 · {seenBy(t)}개사{toursOf(t).length ? ` · 테크투어 ${toursOf(t).length}회` : ""}</h3>
                   <ol>
-                    {rows.length > 8 ? rows.slice(0, 7) : rows}
-                    {rows.length > 8 && <li className="off"><span /><span className="s">외 {rows.length - 7}건</span><span /></li>}
+                    {rows}
                   </ol>
                 </div>
               );
@@ -188,6 +214,20 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
       );
     };
 
+    // Technologies to see again: chosen at the meeting for companies with no field score.
+    const picked = (b: Bundle) => !!picks.get(evalKey(b.team, b.company.id))?.on;
+    const pickButton = (b: Bundle, small = false) => {
+      const on = picked(b);
+      const can = !!me && (b.team === me.team || LEADERS.has(me.role));
+      if (!can) return on ? <span className={`bs-pick on${small ? " sm" : ""}`}>★ 다시 볼 기술</span> : small ? <span /> : null;
+      const cur = picks.get(evalKey(b.team, b.company.id));
+      return (
+        <button className={`bs-pick${on ? " on" : ""}${small ? " sm" : ""}`} aria-pressed={on} title={on ? "누르면 선택을 취소해요" : "누르면 다시 볼 기술로 골라요"} onClick={() => void setPick({ team: b.team, company: b.company.id, name: b.company.name, date, on: !on }, me!.id, cur?.rev)}>
+          {on ? (small ? "★ 다시 볼 기술" : "★ 다시 볼 기술 (누르면 취소)") : small ? "☆ 다시 볼 기술" : "☆ 다시 볼 기술로 고르기"}
+        </button>
+      );
+    };
+
     const companySlide = (b: Bundle, where: string) => {
       const e = evals.get(evalKey(b.team, b.company.id));
       const ag = e?.date === date ? e : undefined;
@@ -195,7 +235,7 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
       const canEdit = !!me && (b.team === me.team || LEADERS.has(me.role));
       const canScore = scorable(seed, b);
       out.push({
-        id: `c-${b.team}-${b.company.id}`,
+        id: `${b.tour ? "s" : "c"}-${b.team}-${b.company.id}`,
         title: `${b.team}조 ${b.company.name}`,
         node: (
           <div className="bs-in">
@@ -228,7 +268,8 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
                   <div className="bs-note">
                     <h3 className="bs-h3">{b.tour || b.company.status === "테크투어" ? "테크투어 기업" : "기업 목록에 없는 기업"}</h3>
                     {b.company.point && <p><b>확인할 점</b> {b.company.point}</p>}
-                    <p className="m">{b.tour || b.company.status === "테크투어" ? "현장 점수 대상이 아님. 회의에서 시사점과 후속 조사 여부를 정함." : b.added ? "현장에서 일정에 추가한 기업임. 회의에서 후속 조사와 기업 목록 추가 여부를 정함." : "기록에 적힌 기업임. 회의에서 후속 조사와 기업 목록 추가 여부를 정함."}</p>
+                    <p className="m">{b.tour || b.company.status === "테크투어" ? "현장 점수 대상이 아님. 다시 보고 싶은 기술이면 아래에서 고름." : b.added ? "현장에서 일정에 추가한 기업임. 다시 보고 싶은 기술이면 아래에서 고르고, 기업 목록 추가 여부를 정함." : "기록에 적힌 기업임. 다시 보고 싶은 기술이면 아래에서 고르고, 기업 목록 추가 여부를 정함."}</p>
+                    {pickButton(b)}
                   </div>
                 )}
                 {b.company.summary && <p className="bs-summary">{b.company.summary}</p>}
@@ -240,14 +281,15 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
       });
     };
 
-    // Each team's day in order: one slide per company, a tour as an overview slide followed by its stops.
+    // Both teams' planned visits first, then their visits off the plan, then the tech tours (an overview
+    // slide followed by the stops the team left records on).
+    const counter = new Map(teams.map((t) => [t.team, { k: 0, n: entriesOf(t).filter((e) => e.kind === "visit").length }]));
+    for (const g of [0, 1, 2])
     for (const t of teams) {
-      const es = entriesOf(t);
-      let k = 0;
-      const visits = es.filter((e) => e.kind === "visit").length;
-      for (const e of es) {
+      for (const e of entriesOf(t).filter((x) => groupOf(x) === g)) {
         if (e.kind === "visit") {
-          companySlide(e.b, `${t.team}조 · ${++k}/${visits}`);
+          const c = counter.get(t.team)!;
+          companySlide(e.b, `${t.team}조 · ${++c.k}/${c.n}${g === 1 ? " · 계획 외" : ""}`);
           continue;
         }
         const x = e.x;
@@ -259,17 +301,18 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
             <div className="bs-in">
               <div className="bs-top"><span>{t.team}조 · 테크투어</span><span className="num">{x.arrive ? `${time(x.arrive)}${x.leave ? `–${time(x.leave)}` : ""} 참여` : `${x.start} 예정 · 참여 표시 없음`}</span></div>
               <h2 className="bs-h2">{tourName(x)}</h2>
-              <div className="bs-grid">
+              {/* The list of tour companies is what the meeting goes through here: it gets the wide column. */}
+              <div className="bs-grid" style={{ gridTemplateColumns: "minmax(0,7fr) minmax(0,4fr)" }}>
                 <div className="bs-panel bs-scroll">
-                  <h3 className="bs-h3">투어 기업 {x.stops.length}개사 · 기록 남긴 기업 {seen.length}개사</h3>
+                  <h3 className="bs-h3">투어 기업 {x.stops.length}개사 · 기록 남긴 기업 {seen.length}개사 · ★ 다시 볼 기술 {x.stops.filter(picked).length}개사</h3>
                   <ol className="bs-stops">
                     {x.stops.map((b) => (
-                      <li key={b.company.id} className={b.records.length ? "" : "off"}>
+                      <li key={b.company.id} className={b.records.length || picked(b) ? "" : "off"}>
                         <span className="min-w-0">
-                          {b.records.length ? <button className="bs-link" onClick={go(`c-${b.team}-${b.company.id}`)}>{b.company.name}</button> : <b>{b.company.name}</b>}
-                          <span className="s">{[b.booth && `부스 ${b.booth}`, b.company.country].filter(Boolean).join(" · ")}</span>
+                          {b.records.length ? <button className="bs-link" onClick={go(`s-${b.team}-${b.company.id}`)}>{b.company.name}</button> : <b>{b.company.name}</b>}
+                          <span className="s">{[b.booth && `부스 ${b.booth}`, b.company.country, b.records.length ? `기록 ${b.records.length}` : ""].filter(Boolean).join(" · ")}</span>
                         </span>
-                        <span className="s num">{b.records.length ? `기록 ${b.records.length}` : "기록 없음"}</span>
+                        {pickButton(b, true)}
                       </li>
                     ))}
                   </ol>
@@ -324,7 +367,12 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
       const seen = new Set(t.bundles.map((b) => b.company.id));
       for (const b of t.planned) if (!seen.has(b.company.id)) rows.push([`${t.team}조`, b.company.name, "미방문 사유, 재방문 여부"]);
       for (const x of t.tours) if (!toursOf(t).includes(x)) rows.push([`${t.team}조`, tourName(x), "참여 여부 확인 (참여 표시·기록 없음)"]);
-      for (const b of t.bundles) if (b.adhoc) rows.push([`${t.team}조`, b.company.name, "후속 조사, 기업 목록 추가 여부"]);
+      for (const b of t.bundles) if (b.adhoc && !picked(b)) rows.push([`${t.team}조`, b.company.name, "후속 조사, 기업 목록 추가 여부"]);
+      // Chosen as worth seeing again: what follows from it.
+      // Chosen at this day's meeting, once per company (a company can be a booth and a tour stop).
+      const once = new Set<string>();
+      for (const b of [...t.bundles.filter((x) => !scorable(seed, x)), ...toursOf(t).flatMap((x) => x.stops)])
+        if (picked(b) && picks.get(evalKey(b.team, b.company.id))?.date === date && !once.has(b.company.id) && once.add(b.company.id)) rows.push([`${t.team}조`, `★ ${b.company.name}`, "다시 볼 기술: 재방문·자료 요청·후속 조사 여부"]);
     }
     const tomorrow = next ? teams.map((t) => ({ team: t.team, items: daySchedule(seedFor(t.team), t.team, next).filter((s) => ["방문", "필수", "투어"].includes(s.kind)).slice(0, 4) })) : [];
     const PER = 8;
@@ -368,7 +416,7 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
       });
     }
     return out;
-  }, [seed, day, teamPick, evals, date, dates, at, me, name, seedFor]);
+  }, [seed, day, teamPick, evals, date, dates, at, me, name, seedFor, picks]);
 
   const n = slides.length;
   const cur = Math.min(i, Math.max(0, n - 1));

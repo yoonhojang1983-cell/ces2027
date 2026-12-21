@@ -377,7 +377,7 @@ function Shell() {
       {overlay?.kind === "amenities" && <Amenities onClose={close} at={overlay.at} />}
       {overlay?.kind === "routeMap" && <RouteMapFull date={overlay.date} onClose={close} />}
       {overlay?.kind === "officialMap" && <OfficialMapView key={overlay.id} id={overlay.id} onClose={close} />}
-      {overlay?.kind === "editItem" && <EditItem id={overlay.id} date={overlay.date} visit={overlay.visit} onClose={close} />}
+      {overlay?.kind === "editItem" && <EditItem id={overlay.id} date={overlay.date} visit={overlay.visit} arrive={overlay.arrive} onClose={close} />}
       {overlay?.kind === "brief" && <Brief date={overlay.date} onClose={close} />}
     </NavCtx.Provider>
   );

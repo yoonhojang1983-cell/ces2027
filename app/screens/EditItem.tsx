@@ -1,11 +1,13 @@
 // Change one item of the team's schedule on site: time, length, building and booth, name, memo.
 // The change is shown at once and reaches every phone of the same team; "계획대로" undoes it.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../components/Icon";
 import { Button, Sheet, toast } from "../components/ui";
 import { changeText } from "../lib/edits";
 import { allCompanies, boothOf } from "../lib/plan";
+import { useChecks } from "../lib/checkins";
 import { useApp } from "../lib/store";
+import { useVisitNow } from "../lib/visit";
 import { hhmm, lvNow, toMinutes } from "../lib/time";
 
 const BUILDINGS = ["LVCC West", "LVCC North", "LVCC Central", "LVCC South", "Venetian Hall G", "Venetian A–D", "Fontainebleau", "숙소"];
@@ -17,9 +19,12 @@ function split(place: string) {
   return { building: booth ? place.replace(booth, " ").replace(/\s+/g, " ").replace(/[\s·,#-]+$/, "").trim() : place, booth };
 }
 
-/** `visit`: add a visit that was not on the plan (kind fixed, time now); it goes into the evening briefing by itself. */
-export function EditItem({ id, date, visit, onClose }: { id?: string; date: string; visit?: boolean; onClose: () => void }) {
+/** `visit`: add a visit that was not on the plan (kind fixed, time now); it goes into the evening briefing by itself.
+ *  `arrive`: added on the spot, so the team is checked in to it at once (and out of the visit it was on). */
+export function EditItem({ id, date, visit, arrive, onClose }: { id?: string; date: string; visit?: boolean; arrive?: boolean; onClose: () => void }) {
   const { seed, planSeed, me, editPlan, memberName } = useApp();
+  const { check } = useChecks();
+  const open = useVisitNow();
   const item = id ? seed?.schedule.find((s) => s.id === id) : undefined;
   const planned = id ? planSeed?.schedule.find((s) => s.id === id) : undefined;
   const p0 = split(item?.place ?? "");
@@ -32,10 +37,19 @@ export function EditItem({ id, date, visit, onClose }: { id?: string; date: stri
   const [kind, setKind] = useState(item?.kind ?? "방문");
   const isVisit = !item && visit;
   const [title, setTitle] = useState(item?.title ?? "");
-  const [building, setBuilding] = useState(p0.building);
+  // A booth found on the spot is most likely in the building of the visit just before.
+  const [building, setBuilding] = useState(() => p0.building || (!id && visit && arrive && open ? split(open.item.place).building : ""));
   const [booth, setBooth] = useState(p0.booth);
   const [note, setNote] = useState(item?.note ?? "");
   const [busy, setBusy] = useState(false);
+  // One id for the new item while the sheet is open, so pressing save again after a failure changes the
+  // same item instead of adding a second one.
+  const newId = useRef(`X${Date.now().toString(36)}`);
+  // The visit that was open when the sheet opened (check-ins load a moment later on a fresh start).
+  const touched = useRef(false);
+  useEffect(() => {
+    if (!id && visit && arrive && open && !touched.current && !building) setBuilding(split(open.item.place).building);
+  }, [id, visit, arrive, open, building]);
   const companies = useMemo(() => (seed ? allCompanies(seed) : []), [seed]);
 
   if (!seed || !me) return null;
@@ -50,17 +64,29 @@ export function EditItem({ id, date, visit, onClose }: { id?: string; date: stri
     if (!c) return;
     // Hall and booth change together, so another company's booth is never left behind.
     setBooth(c.booth && /^\d{4,6}$/.test(c.booth) ? c.booth : "");
+    touched.current = true;
     setBuilding(c.hall && c.hall !== "미확인" ? c.hall.replace(/ · .*$/, "").replace(/^Venetian Expo /, "Venetian ").replace(/ Hall$/, "") : "");
   }
 
   async function save(extra: { deleted?: boolean; reset?: boolean } = {}) {
     setBusy(true);
     try {
-      const sid = item?.id ?? `X${Date.now().toString(36)}`;
+      const sid = item?.id ?? newId.current;
       if (extra.reset || extra.deleted) await editPlan({ schedule: sid, ...extra });
       else await editPlan({ schedule: sid, date: item?.date ?? date, start, minutes, kind: item?.kind ?? kind, title: title.trim(), place, note: note.trim() });
+      if (isVisit && arrive && !extra.reset && !extra.deleted) {
+        // Here now: the booth before is done, and the team is at this one (records then go with it).
+        const before = open && open.item.id !== sid ? open.item : undefined;
+        if (before) await check(before, "leave");
+        await check({ id: sid, date, team: me!.team, start, minutes, kind: "방문", title: title.trim(), place, note: note.trim() }, "arrive");
+        toast(`${before ? `${before.title} 방문을 마치고 ` : ""}${title.trim()} 도착을 ${team}에 알렸어요. 기록은 이 부스로 들어가요.`);
+        onClose();
+        return;
+      }
       toast(extra.reset ? "계획대로 되돌렸어요." : extra.deleted ? `일정을 취소했어요. ${team} 모두에게 보여요.` : isVisit ? "방문을 추가했어요. 회의 브리핑에도 들어가요." : `${team} 모두의 일정에 반영했어요.`);
       onClose();
+    } catch {
+      toast("저장하지 못했어요. 한 번 더 눌러 주세요.");
     } finally {
       setBusy(false);
     }
@@ -71,7 +97,12 @@ export function EditItem({ id, date, visit, onClose }: { id?: string; date: stri
     <Sheet title={item ? "일정 고치기" : isVisit ? "계획 외 방문 추가" : "일정 추가"} onClose={onClose}>
       {isVisit && (
         <p className="m-0 text-[1rem]">
-          계획에 없던 기업에 방문했으면 여기에 남겨요. 기업 목록에서 고르거나, 목록에 없으면 이름을 적어요. 저녁 <b>회의 브리핑</b>에 그 기업 장표가 자동으로 생겨요.
+          {arrive ? "지금 방문한 부스를 일정에 넣고 우리 조 도착을 알려요. " : "계획에 없던 기업에 방문했으면 여기에 남겨요. "}기업 목록에서 고르거나, 목록에 없으면 이름을 적어요. 저녁 <b>회의 브리핑</b>에 그 기업 장표가 자동으로 생겨요.
+        </p>
+      )}
+      {isVisit && arrive && open && (
+        <p className="m-0 rounded-2xl bg-white px-4 py-3 text-[1rem] card-edge">
+          저장하면 지금 방문 중인 <b>{open.item.title}</b> 방문을 마치고, 이 부스 도착을 알려요.
         </p>
       )}
       <p className="m-0 flex items-center gap-2 text-[0.95rem] text-muted">
@@ -141,12 +172,12 @@ export function EditItem({ id, date, visit, onClose }: { id?: string; date: stri
           <legend className="mb-2 font-bold">건물</legend>
           <div className="flex flex-wrap gap-2">
             {BUILDINGS.map((b) => (
-              <button key={b} type="button" aria-pressed={building === b} onClick={() => setBuilding(b)} className="chip min-h-[2.9rem] rounded-full px-4 font-bold">
+              <button key={b} type="button" aria-pressed={building === b} onClick={() => { touched.current = true; setBuilding(b); }} className="chip min-h-[2.9rem] rounded-full px-4 font-bold">
                 {b}
               </button>
             ))}
           </div>
-          <input value={building} onChange={(e) => setBuilding(e.target.value)} className={`${field} mt-2`} aria-label="건물·장소 직접 입력" placeholder="직접 입력 (예: LVCC North 2층)" />
+          <input value={building} onChange={(e) => { touched.current = true; setBuilding(e.target.value); }} className={`${field} mt-2`} aria-label="건물·장소 직접 입력" placeholder="직접 입력 (예: LVCC North 2층)" />
         </fieldset>
 
         <label className="flex flex-col gap-1.5">
@@ -161,7 +192,7 @@ export function EditItem({ id, date, visit, onClose }: { id?: string; date: stri
       </section>
 
       <Button big className="w-full" disabled={!valid || busy} onClick={() => save()}>
-        {item ? `${team} 일정에 반영` : isVisit ? "방문 추가" : `${team} 일정에 추가`}
+        {item ? `${team} 일정에 반영` : isVisit ? (arrive ? "추가하고 도착 알리기" : "방문 추가") : `${team} 일정에 추가`}
       </Button>
       {item && (
         <div className="grid grid-cols-2 gap-3">

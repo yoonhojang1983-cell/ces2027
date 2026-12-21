@@ -36,9 +36,9 @@ export function pickEval(relay: EvalRow | undefined, local: EvalRow | undefined)
 }
 
 /** Drop local copies the relay has settled. `asked` is when this news request started, on this phone's clock. */
-export function settledEvals(local: Local, relay: EvalRow[], asked: number) {
+export function settledEvals<T extends { team: string; company: string; rev?: string; sent?: boolean; sentAt?: number }>(local: Record<string, T>, relay: T[], asked: number) {
   const rows = new Map(relay.map((e) => [evalKey(e.team, e.company), e]));
-  const keep: Local = {};
+  const keep: Record<string, T> = {};
   for (const [k, e] of Object.entries(local)) {
     const r = rows.get(k);
     if (r && r.rev === e.rev) continue; // the relay holds this very save

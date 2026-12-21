@@ -34,6 +34,7 @@ export function memoryStore(seedPath) {
   const captures = new Map();
   const tiro = [];
   const evals = new Map();
+  const picks = new Map();
   const seed = () => JSON.parse(readFileSync(seedPath, "utf8"));
   return {
     _captures: captures,
@@ -61,6 +62,8 @@ export function memoryStore(seedPath) {
     checkins: () => [...checkins.values()],
     evals: () => [...evals.values()],
     putEval: (e) => evals.set(e.team + ":" + e.company, e),
+    picks: () => [...picks.values()],
+    putPick: (p) => picks.set(p.team + ":" + p.company, p),
     edits: () => edits.slice(),
     addEdit: (e) => edits.push(e),
     putCheckin: (c) => {

@@ -7,7 +7,7 @@ import { applyEdits } from "./edits";
 import { mapsComplete } from "./ces";
 import { settledEvals } from "./evals";
 import { enqueue, uid } from "./sync";
-import type { EvalRow, MapBase, Member, News, OfficialMap, ScheduleEdit, Seed } from "./types";
+import type { EvalRow, PickRow, MapBase, Member, News, OfficialMap, ScheduleEdit, Seed } from "./types";
 
 export interface Settings {
   scale: 1 | 1.15 | 1.3;
@@ -204,7 +204,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (e instanceof RelayError && e.code === "auth") setRelogin(true);
       throw e;
     });
-    const n: News = { now: r.now, notices: r.notices, locations: r.locations, checkins: r.checkins, edits: r.edits ?? [], evals: r.evals ?? [] };
+    const n: News = { now: r.now, notices: r.notices, locations: r.locations, checkins: r.checkins, edits: r.edits ?? [], evals: r.evals ?? [], picks: r.picks ?? [] };
     // Colleagues' positions and SOS positions stay in memory only, never in the device database.
     await setKv("news", { ...n, locations: [], notices: n.notices.map(({ pos: _pos, ...rest }) => rest) });
     setNews(n);
@@ -226,6 +226,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const local = await getKv<Record<string, EvalRow>>("evalsLocal", {});
       const keep = settledEvals(local, n.evals ?? [], asked);
       if (Object.keys(keep).length !== Object.keys(local).length) await setKv("evalsLocal", keep);
+      const pl = await getKv<Record<string, PickRow>>("picksLocal", {});
+      const pk = settledEvals(pl, n.picks ?? [], asked);
+      if (Object.keys(pk).length !== Object.keys(pl).length) await setKv("picksLocal", pk);
     });
   }, []);
 

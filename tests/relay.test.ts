@@ -230,6 +230,35 @@ describe.skipIf(!has)("relay core", () => {
     expect(m4("capture.meta", { key: key(), capture: { id: "0107-M04-abc-0003", kind: "memo", memo: "x" } }).ok).toBe(true);
   });
 
+  it("keeps one 'see again' choice per team and company, only for companies without a score", () => {
+    const { login, as } = setup();
+    const b = as(login("M04"));
+    const pick = { company: "T2-1", name: "Test Tour Co", date: "1/7", on: true };
+    expect(b("pick.set", { ...pick, key: key() }).ok).toBe(true);
+    expect(b("pick.set", { ...pick, company: "N-test booth", key: key() }).ok).toBe(true);
+    // Not a plan company (they are scored), not an unknown id, not another team (unless a leader), trip dates only.
+    expect(b("pick.set", { ...pick, company: "C059", key: key() }).error).toBe("bad_request");
+    expect(b("pick.set", { ...pick, company: "T9-9", key: key() }).error).toBe("bad_request");
+    expect(b("pick.set", { ...pick, team: "A", key: key() }).error).toBe("forbidden");
+    expect(b("pick.set", { ...pick, date: "2027-01-07", key: key() }).error).toBe("bad_request");
+    expect(b("pick.set", pick).error).toBe("bad_request"); // a write needs its key
+    expect(b("pick.set", { ...pick, company: "N-  ", key: key() }).error).toBe("bad_request");
+    expect(b("pick.set", { ...pick, on: "yes", key: key() }).error).toBe("bad_request");
+    expect(b("pick.set", { ...pick, on: undefined, key: key() }).error).toBe("bad_request");
+    // A member may change their own choice; someone else needs the choice it was made from.
+    expect(b("pick.set", { ...pick, key: key() }).ok).toBe(true);
+    const lead = as(login("M01"));
+    const revOf = () => (as(login("M05"))("news").picks as { company: string; rev: string }[]).find((p) => p.company === "T2-1")!.rev;
+    expect(lead("pick.set", { ...pick, team: "B", on: false, key: key() }).error).toBe("conflict");
+    expect(lead("pick.set", { ...pick, team: "B", on: false, base: "old", key: key() }).error).toBe("conflict");
+    const k = key();
+    expect(lead("pick.set", { ...pick, team: "B", on: false, base: revOf(), key: k }).ok).toBe(true);
+    // The latest choice wins, both teams see it, and it keeps its request key.
+    const seen = as(login("M02"))("news").picks as { team: string; company: string; on: boolean; by: string; rev: string }[];
+    expect(seen.find((p) => p.company === "T2-1")).toMatchObject({ team: "B", on: false, by: "M01", rev: k });
+    expect(seen.find((p) => p.company === "N-test booth")).toMatchObject({ team: "B", on: true, by: "M04" });
+  });
+
   it("keeps one agreed re-score per team and company", () => {
     const { login, as } = setup();
     const b = as(login("M04")); // a B team member

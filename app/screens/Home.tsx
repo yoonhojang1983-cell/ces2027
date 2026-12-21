@@ -265,6 +265,12 @@ function Field({ day }: { day: Day }) {
                 <p className="m-0 mt-4 rounded-2xl bg-paper p-3 text-center font-bold text-ok">방문을 마쳤어요</p>
               ))}
 
+            {!v.preview && (
+              <button onClick={() => nav.open({ kind: "editItem", date: v.date, visit: true, arrive: true })} className="press-flat mt-3 flex min-h-[3rem] w-full items-center justify-center gap-2 rounded-2xl font-bold text-navy ring-1 ring-inset ring-navy/15">
+                <Icon name="plus" size={20} /> 계획에 없던 부스에 도착했어요
+              </button>
+            )}
+
             <div className="mt-4 grid grid-cols-4 gap-1 border-t border-line pt-3">
               {mainStop && (
                 <Quick href={googleGoUrl(mainStop, headIdx > 0 && walking(v.stops[headIdx - 1].key, mainStop.key))} icon="pin" label="길찾기" />

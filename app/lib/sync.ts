@@ -4,6 +4,7 @@ import { db, getKv, setKv, type Capture } from "./db";
 import { call, RelayError } from "./relay";
 import { onMobileData, resizeImage, THUMB_MAX, toBase64 } from "./files";
 import { lvNow } from "./time";
+import { toast } from "../components/ui";
 
 const CHUNK = 3 * 1024 * 1024; // bytes per request before base64 (Apps Script request limit is far above this)
 const listeners = new Set<() => void>();
@@ -23,12 +24,15 @@ export function kick() {
   void flush();
 }
 
-// A re-score's local copy learns the outcome of its own request (matched by key, never by clock).
-async function markEval(key: string, patch: { sent?: boolean; sentAt?: number; refused?: boolean }) {
+// A re-score's (or a pick's) local copy learns the outcome of its own request (matched by key, never by clock).
+const LOCAL_OF: Record<string, string> = { "eval.save": "evalsLocal", "pick.set": "picksLocal" };
+async function markEval(action: string, key: string, patch: { sent?: boolean; sentAt?: number; refused?: boolean }) {
+  const name = LOCAL_OF[action];
+  if (!name) return;
   await db.transaction("rw", db.kv, async () => {
-    const local = await getKv<Record<string, { rev?: string }>>("evalsLocal", {});
+    const local = await getKv<Record<string, { rev?: string }>>(name, {});
     const k = Object.keys(local).find((x) => local[x].rev === key);
-    if (k) await setKv("evalsLocal", { ...local, [k]: { ...local[k], ...patch } });
+    if (k) await setKv(name, { ...local, [k]: { ...local[k], ...patch } });
   });
 }
 
@@ -135,12 +139,13 @@ export async function flush(): Promise<void> {
       try {
         await call(o.action, { ...o.payload, key: o.key });
         await db.outbox.delete(o.key);
-        if (o.action === "eval.save") await markEval(o.key, { sent: true, sentAt: Date.now() });
+        await markEval(o.action, o.key, { sent: true, sentAt: Date.now() });
       } catch (e) {
         // Refused for good (bad data, not allowed): sending it again would never work.
         if (e instanceof RelayError && (e.code === "bad_request" || e.code === "forbidden" || e.code === "conflict")) {
           await db.outbox.delete(o.key);
-          if (o.action === "eval.save") await markEval(o.key, { refused: true });
+          await markEval(o.action, o.key, { refused: true });
+          if (o.action === "pick.set") toast(`${o.payload.name ?? "기업"} 다시 볼 기술 선택이 반영되지 않았어요. 회의 화면에서 다시 확인해 주세요.`);
           emit();
           continue;
         }
