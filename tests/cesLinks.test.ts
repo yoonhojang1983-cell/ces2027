@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boothId, boothPlanUrl, CES } from "../app/lib/ces";
+import { boothId, boothPlanUrl, CES, mapsComplete } from "../app/lib/ces";
 
 describe("CES booth links", () => {
   it("keeps real booth numbers and suite codes", () => {
@@ -13,5 +13,17 @@ describe("CES booth links", () => {
   });
   it("prefills the official floor plan search", () => {
     expect(boothPlanUrl("62939")).toBe(`${CES.floorplan}?st=keyword&sv=62939`);
+  });
+});
+
+describe("stored campus maps", () => {
+  const page = { w: 10, h: 10, src: "data:image/webp;base64,AA" };
+  const all = CES.pdf.map(([id]) => ({ id, pages: [page] }));
+  it("keeps a package only when every map came whole", () => {
+    expect(mapsComplete(all)).toBe(true);
+    expect(mapsComplete(all.slice(1))).toBe(false);
+    expect(mapsComplete(all.map((m, i) => (i ? m : { ...m, pages: [] })))).toBe(false);
+    expect(mapsComplete(all.map((m, i) => (i ? m : { ...m, pages: [{ ...page, src: "" }] })))).toBe(false);
+    expect(mapsComplete(undefined)).toBe(false);
   });
 });

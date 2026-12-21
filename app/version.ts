@@ -1,2 +1,2 @@
-export const APP_VERSION = "0.3.12";
-export const APP_NEWS = "CES 공식 전시장 지도를 앱에 저장해 인터넷 없이 보기, 카톡 링크 미리보기";
+export const APP_VERSION = "0.3.13";
+export const APP_NEWS = "공식 지도 저장 안정성 보강(완전한 지도만 저장, 다시 받기), 지도 보기 손동작 개선";

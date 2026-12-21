@@ -43,6 +43,11 @@ describe.skipIf(!has)("relay core", () => {
     const r = as(login("M04"))("maps");
     expect(r.ok).toBe(true);
     expect(Array.isArray(r.maps)).toBe(true);
+    // The fingerprint the phone compares with the seed's: same file, same value.
+    const seed = as(login("M04"))("seed").seed as { mapsV?: string; photosV?: string };
+    if (seed.mapsV) expect(r.v).toBe(seed.mapsV);
+    const p = as(login("M04"))("photos");
+    if (seed.photosV) expect(p.v).toBe(seed.photosV);
   });
 
   it("rejects a Google account that is not registered", () => {

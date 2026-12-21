@@ -4,6 +4,7 @@ import { toast } from "../components/ui";
 import { call, RelayError } from "./relay";
 import { flush, onSyncChange, startSync, syncState, type SyncState } from "./sync";
 import { applyEdits } from "./edits";
+import { mapsComplete } from "./ces";
 import { enqueue, uid } from "./sync";
 import type { MapBase, Member, News, OfficialMap, ScheduleEdit, Seed } from "./types";
 
@@ -37,6 +38,9 @@ interface Ctx {
   photos: Record<string, string>;
   /** The official CES campus maps kept on this device (empty until downloaded). */
   maps: OfficialMap[];
+  /** "busy" while the maps are downloading, "failed" after a failed try (retryMaps tries again). */
+  mapsState: "idle" | "busy" | "failed";
+  retryMaps: () => void;
   memberName: (id: string) => string;
   /** The relay no longer accepts this device's session (expired or revoked): sign in again, records stay. */
   relogin: boolean;
@@ -57,6 +61,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [seed, setSeed] = useState<Seed | null>(null); // as planned
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [maps, setMaps] = useState<OfficialMap[]>([]);
+  const [mapsState, setMapsState] = useState<"idle" | "busy" | "failed">("idle");
+  // Bumped when the app comes back to the front (or on "다시 받기"), so a package that failed
+  // or had not reached the relay yet is tried again; a stored current package is not fetched again.
+  const [packTick, setPackTick] = useState(0);
+  const retryMaps = useCallback(() => setPackTick((t) => t + 1), []);
+  useEffect(() => {
+    const f = () => document.visibilityState === "visible" && setPackTick((t) => t + 1);
+    document.addEventListener("visibilitychange", f);
+    return () => document.removeEventListener("visibilitychange", f);
+  }, []);
   const [mine, setMine] = useState<ScheduleEdit[]>([]); // my changes not yet seen back from the relay
   const [base, setBase] = useState<MapBase | null>(null);
   const [news, setNews] = useState<News | null>(null);
@@ -122,16 +136,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let gone = false;
     void (async () => {
       if ((await getKv<{ v: string } | null>("photos", null))?.v === v) return;
-      const r = await call<{ photos: Record<string, string> }>("photos").catch(() => null);
-      // An empty answer means the package has not reached the relay yet: try again next time.
-      if (!r || gone || !Object.keys(r.photos ?? {}).length) return;
+      const r = await call<{ photos: Record<string, string>; v?: string }>("photos").catch(() => null);
+      // An empty answer, or one from another version than the seed names, means the package has
+      // not reached the relay yet: try again next time.
+      if (!r || gone || !Object.keys(r.photos ?? {}).length || (r.v && r.v !== v)) return;
       await setKv("photos", { v, map: r.photos });
       setPhotos(r.photos);
     })();
     return () => {
       gone = true;
     };
-  }, [ready, me, seed?.photosV, online]);
+  }, [ready, me, seed?.photosV, online, packTick]);
 
   // The official campus maps follow the same rule (about 1.5 MB, once per version).
   useEffect(() => {
@@ -140,15 +155,27 @@ export function AppProvider({ children }: { children: ReactNode }) {
     let gone = false;
     void (async () => {
       if ((await getKv<{ v: string } | null>("maps", null))?.v === v) return;
-      const r = await call<{ maps: OfficialMap[] }>("maps").catch(() => null);
-      if (!r || gone || !r.maps?.length) return;
-      await setKv("maps", { v, list: r.maps });
+      setMapsState("busy");
+      const r = await call<{ maps: OfficialMap[]; v?: string }>("maps").catch(() => null);
+      if (gone) return;
+      // Kept only whole and of the version the seed names; otherwise the stored copy stays in use.
+      if (!r || !mapsComplete(r.maps) || (r.v && r.v !== v)) {
+        setMapsState("failed");
+        return;
+      }
+      try {
+        await setKv("maps", { v, list: r.maps });
+      } catch {
+        setMapsState("failed"); // no room on the device
+        return;
+      }
       setMaps(r.maps);
+      setMapsState("idle");
     })();
     return () => {
       gone = true;
     };
-  }, [ready, me, seed?.mapsV, online]);
+  }, [ready, me, seed?.mapsV, online, packTick]);
 
   // The admin's schedule and company changes reach phones by themselves: when the app opens or
   // comes back to the front, the seed is fetched again if the copy here is over an hour old.
@@ -275,8 +302,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ ready, me, seed: merged, planSeed: seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos, maps }),
-    [ready, me, merged, seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos, maps],
+    () => ({ ready, me, seed: merged, planSeed: seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos, maps, mapsState, retryMaps }),
+    [ready, me, merged, seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos, maps, mapsState, retryMaps],
   );
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

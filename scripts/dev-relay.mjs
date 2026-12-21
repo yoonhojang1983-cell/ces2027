@@ -13,6 +13,13 @@ export function loadCore(root = process.cwd()) {
   return ctx.module.exports.createRelay;
 }
 
+// Same as the relay's pack_(): the file's content and the fingerprint build-seed.mjs puts in the seed.
+function pack(path, empty) {
+  if (!existsSync(path)) return { data: empty, v: "" };
+  const buf = readFileSync(path);
+  return { data: JSON.parse(buf.toString("utf8")), v: createHash("sha1").update(buf).digest("hex").slice(0, 12) };
+}
+
 export function memoryStore(seedPath) {
   const sessions = new Map();
   const seen = new Set();
@@ -31,14 +38,8 @@ export function memoryStore(seedPath) {
     _captures: captures,
     members: () => seed().members,
     seed,
-    photos: () => {
-      const p = join(dirname(seedPath), "photos.json");
-      return existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : {};
-    },
-    maps: () => {
-      const p = join(dirname(seedPath), "maps.json");
-      return existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : [];
-    },
+    photos: () => pack(join(dirname(seedPath), "photos.json"), {}),
+    maps: () => pack(join(dirname(seedPath), "maps.json"), []),
     hash: (s) => createHash("sha256").update(s).digest("hex"),
     newToken: () => randomUUID() + randomUUID(),
     getSession: (h) => sessions.get(h) ?? null,
