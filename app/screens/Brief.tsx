@@ -7,10 +7,11 @@ import { Icon } from "../components/Icon";
 import { useChecks } from "../lib/checkins";
 import { db } from "../lib/db";
 import { evalKey, FACTORS, gradeOf, useEvals } from "../lib/evals";
+import { applyEdits } from "../lib/edits";
 import { daySchedule, tripDates } from "../lib/plan";
-import { buildDay, reviewFile, useReview, type Bundle, type ReviewCapture } from "../lib/review";
+import { buildDay, reviewFile, scorable, useReview, type Bundle, type ReviewCapture, type TourDay } from "../lib/review";
 import { useApp } from "../lib/store";
-import { dateKey, dateLabel, hhmm, lvNow } from "../lib/time";
+import { dateKey, dateLabel, hhmm, lvNow, toMinutes } from "../lib/time";
 import type { EvalRow } from "../lib/types";
 import { useWakeLock } from "../lib/wake";
 import { RescoreSheet } from "./Rescore";
@@ -28,44 +29,68 @@ type Slide = { id: string; title: string; dark?: boolean; node: ReactNode };
 type Light = { list: ReviewCapture[]; i: number };
 
 export function Brief({ date: first, onClose }: { date: string; onClose: () => void }) {
-  const { seed, me, news, memberName } = useApp();
+  const { seed, planSeed, me, news, memberName } = useApp();
   // The screen stays on while the meeting runs.
   useWakeLock(true);
   const { checks } = useChecks();
   const { evals, local, relay } = useEvals();
   const [date, setDate] = useState(first);
   const [teamPick, setTeamPick] = useState<"all" | "A" | "B">("all");
-  const { captures, at, state, reload } = useReview(date);
+  const { captures, edits, at, state, reload } = useReview(date);
   const [i, setI] = useState(0);
   const [light, setLight] = useState<Light | null>(null);
   const [score, setScore] = useState<Bundle | null>(null);
   const dates = useMemo(() => (seed ? tripDates(seed) : []), [seed]);
   const evalList = useMemo(() => [...evals.values()], [evals]);
-  const day = useMemo(() => (seed ? buildDay(seed, date, captures, news?.checkins ?? [], checks, me?.id, me?.team, evalList) : null), [seed, date, captures, news?.checkins, checks, me?.id, me?.team, evalList]);
+  // The other team's schedule as that team changed it on site (from the briefing's copy of both teams' changes).
+  const seedFor = useCallback((team: string) => (team === me?.team || !planSeed || !seed ? seed! : { ...seed, schedule: applyEdits(planSeed.schedule, edits, team) }), [seed, planSeed, edits, me?.team]);
+  const day = useMemo(() => (seed ? buildDay(seed, date, captures, news?.checkins ?? [], checks, me?.id, me?.team, evalList, seedFor) : null), [seed, date, captures, news?.checkins, checks, me?.id, me?.team, evalList, seedFor]);
   const name = useCallback((id: string) => memberName(id).split(" ")[0], [memberName]);
 
   const slides = useMemo<Slide[]>(() => {
     if (!seed || !day) return [];
     const teams = day.teams.filter((t) => teamPick === "all" || t.team === teamPick);
+    // A tour is shown once the team checked in to it or left a record on it.
+    const toursOf = (t: (typeof teams)[number]) => t.tours.filter((x) => x.arrive || x.records.length || x.stops.some((b) => b.records.length));
+    const stopsSeen = (x: TourDay) => x.stops.filter((b) => b.records.length > 0);
     const all = teams.flatMap((t) => t.bundles);
+    const tourStops = teams.flatMap((t) => toursOf(t).flatMap(stopsSeen));
     const loose = day.loose.filter((r) => teamPick === "all" || seed.members.find((m) => m.id === r.member)?.team === teamPick);
-    const records = [...all.flatMap((b) => b.records), ...loose];
+    const records = [...all.flatMap((b) => b.records), ...teams.flatMap((t) => toursOf(t).flatMap((x) => [...x.records, ...x.stops.flatMap((b) => b.records)])), ...loose];
     const count = (k: string) => records.filter((r) => r.kind === k).length;
     // Scored that day, or already again on a later day (when an earlier day is looked back on).
     const scored = (b: Bundle) => {
       const e = evals.get(evalKey(b.team, b.company.id));
       return !!e && dateKey(e.date) >= dateKey(date);
     };
-    const left = all.filter((b) => !scored(b));
+    const left = all.filter((b) => scorable(seed, b) && !scored(b));
+    const toScore = all.filter((b) => scorable(seed, b));
     const next = dates[dates.indexOf(date) + 1];
     const out: Slide[] = [];
-    const jump = (b: Bundle) => () => {
-      const k = out.findIndex((s) => s.id === `c-${b.team}-${b.company.id}`);
+    const go = (id: string) => () => {
+      const k = out.findIndex((x) => x.id === id);
       if (k >= 0) setI(k);
     };
+    const minuteOf = (ms?: number) => (ms ? lvNow(ms).minutes : undefined);
+    // Each team's day in order: company visits and tours together.
+    type Entry = { kind: "visit"; b: Bundle; at: number } | { kind: "tour"; x: TourDay; at: number };
+    const entriesOf = (t: (typeof teams)[number]): Entry[] =>
+      [
+        ...t.bundles.map((b): Entry => ({ kind: "visit", b, at: minuteOf(b.arrive) ?? minuteOf(b.records[0]?.createdAt) ?? (b.start ? toMinutes(b.start) : 24 * 60) })),
+        ...toursOf(t).map((x): Entry => ({ kind: "tour", x, at: minuteOf(x.arrive) ?? toMinutes(x.start) })),
+      ].sort((p, q) => p.at - q.at);
+    const tourName = (x: TourDay) => {
+      const t = seed.tours?.[x.id];
+      return t ? `테크투어 ${t.no} ${t.theme}` : x.title;
+    };
+    const tag = (b: Bundle) => (b.tour || b.company.status === "테크투어" ? "테크투어" : b.added ? "현장 추가" : !b.planned ? "계획 외" : "");
 
     // Cover: the day in numbers, then each team's running order.
-    const lead = teams.map((t) => `${t.team}조 ${t.bundles.length}개사`).join(" · ");
+    // Companies a team saw: its visits and the tour stops it left records on.
+    const seenBy = (t: (typeof teams)[number]) => t.bundles.length + toursOf(t).reduce((n, x) => n + stopsSeen(x).length, 0);
+    const lead = teams.map((t) => `${t.team}조 ${seenBy(t)}개사 방문${toursOf(t).length ? `(테크투어 ${toursOf(t).length}회 포함)` : ""}`).join(" · ");
+    // Both teams together: a company seen by both counts once.
+    const uniq = new Set([...all, ...tourStops].map((b) => b.company.id)).size;
     out.push({
       id: "cover",
       title: "표지",
@@ -75,30 +100,45 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
           <div className="bs-top"><span>CES 2027 하루정리 회의</span><span className="num">{at ? `자료 ${time(at)} 기준 (현지)` : "자료 불러오는 중"}</span></div>
           <div>
             <h1 className="bs-h1">{dateLabel(date)} 하루정리 회의</h1>
-            <p className="bs-sub">{all.length ? `${lead} 방문 · ${left.length ? `현장 점수 ${left.length}개사 합의 남음` : "현장 점수 모두 입력"}` : "아직 방문 기록이 없음"}</p>
+            <p className="bs-sub">{all.length || tourStops.length || teams.some((t) => toursOf(t).length) ? `${lead} · ${left.length ? `현장 점수 ${left.length}개사 합의 남음` : toScore.length ? "현장 점수 모두 입력" : "현장 점수 대상 없음"}` : "아직 방문 기록이 없음"}</p>
           </div>
           <div className="bs-agenda" style={{ gridTemplateColumns: `repeat(${teams.length}, minmax(0,1fr))` }}>
             {teams.map((t) => {
               const seen = new Set(t.bundles.map((b) => b.company.id));
-              const rows = [...t.bundles, ...t.planned.filter((b) => !seen.has(b.company.id))];
+              const rows: ReactNode[] = entriesOf(t).map((e) =>
+                e.kind === "visit" ? (
+                  <li key={e.b.company.id}>
+                    <span className="t num">{e.at < 24 * 60 ? hhmm(e.at) : "계획 외"}</span>
+                    <span className="min-w-0">
+                      <button className="bs-link" onClick={go(`c-${e.b.team}-${e.b.company.id}`)}>{e.b.company.name}</button>
+                      <span className="s">{[tag(e.b), e.b.company.product, e.b.booth && `부스 ${e.b.booth}`].filter(Boolean).join(" · ")}</span>
+                    </span>
+                    <span className="s num">{e.b.records.length ? `기록 ${e.b.records.length}` : "기록 없음"}</span>
+                  </li>
+                ) : (
+                  <li key={e.x.scheduleId}>
+                    <span className="t num">{hhmm(e.at)}</span>
+                    <span className="min-w-0">
+                      <button className="bs-link" onClick={go(`t-${t.team}-${e.x.id}`)}>테크투어 {seed.tours?.[e.x.id]?.no ?? ""}</button>
+                      <span className="s">기록 남긴 기업 {stopsSeen(e.x).length}/{e.x.stops.length}개사 · {seed.tours?.[e.x.id]?.theme ?? e.x.title}</span>
+                    </span>
+                    <span className="s num">기록 {e.x.records.length + e.x.stops.reduce((n, b) => n + b.records.length, 0)}</span>
+                  </li>
+                ),
+              );
+              for (const b of t.planned) if (!seen.has(b.company.id)) rows.push(
+                <li key={b.company.id} className="off">
+                  <span className="t num">{b.start}</span>
+                  <span className="min-w-0">{b.company.name}<span className="s">{[b.company.product, b.booth && `부스 ${b.booth}`].filter(Boolean).join(" · ")}</span></span>
+                  <span className="s num">미방문</span>
+                </li>,
+              );
               return (
                 <div key={t.team}>
-                  <h3 className="bs-h3">{t.team}조 · {t.bundles.length}개사</h3>
+                  <h3 className="bs-h3">{t.team}조 · {seenBy(t)}개사{toursOf(t).length ? ` · 테크투어 ${toursOf(t).length}회` : ""}</h3>
                   <ol>
-                    {rows.slice(0, 9).map((b) => {
-                      const on = seen.has(b.company.id);
-                      return (
-                        <li key={b.company.id} className={on ? "" : "off"}>
-                          <span className="t num">{time(b.arrive) || b.start || "계획 외"}</span>
-                          <span className="min-w-0">
-                            {on ? <button className="bs-link" onClick={jump(b)}>{b.company.name}</button> : b.company.name}
-                            <span className="s">{[b.company.product, b.booth && `부스 ${b.booth}`].filter(Boolean).join(" · ")}</span>
-                          </span>
-                          <span className="s num">{on ? (b.records.length ? `기록 ${b.records.length}` : "기록 없음") : "미방문"}</span>
-                        </li>
-                      );
-                    })}
-                    {rows.length > 9 && <li className="off"><span /><span className="s">외 {rows.length - 9}개사</span><span /></li>}
+                    {rows.length > 8 ? rows.slice(0, 7) : rows}
+                    {rows.length > 8 && <li className="off"><span /><span className="s">외 {rows.length - 7}건</span><span /></li>}
                   </ol>
                 </div>
               );
@@ -107,7 +147,7 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
           <div className="bs-stats">
             {(
               [
-                [`${all.length}`, "방문 기업(개사)"],
+                [`${uniq}`, "방문 기업(개사)"],
                 [`${count("photo")}`, "사진"],
                 [`${count("video")}`, "영상"],
                 [`${count("memo") + count("doc") + count("tiro")}`, "메모·문서·녹음"],
@@ -120,70 +160,127 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
       ),
     });
 
-    // One slide per company, in the order each team visited.
+    const recordsPanel = (list: ReviewCapture[], title: string, empty: string) => {
+      const pics = list.filter((r) => (r.kind === "photo" || r.kind === "video") && (r.thumb || r.file || r.local));
+      const words = list.filter((r) => !pics.includes(r));
+      const tally = (["photo", "video", "memo", "doc", "tiro"] as const).map((kd) => [KIND[kd], list.filter((r) => r.kind === kd).length] as const).filter(([, n]) => n);
+      return (
+        <div className="bs-panel bs-scroll">
+          <h3 className="bs-h3">기록 {list.length}건{tally.length ? ` · ${tally.map(([n, c]) => `${n} ${c}`).join(" · ")}` : ""}</h3>
+          {pics.length > 0 && <Media items={pics} title={title} name={name} open={(l, k) => setLight({ list: l, i: k })} />}
+          {words.length > 0 && (
+            <div className="bs-memos">
+              {words.map((r) => (
+                <div key={r.id} className="bs-memo">
+                  <span className="w num">{time(r.createdAt)}<br />{name(r.member)}</span>
+                  <span>
+                    {r.kind === "doc" && <b className="mr-2">문서 {r.fileName ?? ""}</b>}
+                    {r.kind === "tiro" && (safeUrl(r.url) ? <a href={safeUrl(r.url)} target="_blank" rel="noopener noreferrer" className="mr-2 font-bold text-navy">Tiro 녹음 열기</a> : <b className="mr-2">Tiro 녹음</b>)}
+                    {r.memo}
+                    {r.local && <span className="bs-tag">보내기 전</span>}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          {list.length === 0 && <p className="bs-empty">{empty}</p>}
+        </div>
+      );
+    };
+
+    const companySlide = (b: Bundle, where: string) => {
+      const e = evals.get(evalKey(b.team, b.company.id));
+      const ag = e?.date === date ? e : undefined;
+      const when = b.tour ? (b.arrive ? `${time(b.arrive)} 투어 참여` : `${b.start} 투어`) : b.arrive ? `${time(b.arrive)}${b.leave ? `–${time(b.leave)}` : ""} 방문` : b.added ? `${b.start ?? ""} 현장에서 일정 추가` : b.start ? `${b.start} 예정 · 방문 표시 없음` : "계획 외 방문";
+      const canEdit = !!me && (b.team === me.team || LEADERS.has(me.role));
+      const canScore = scorable(seed, b);
+      out.push({
+        id: `c-${b.team}-${b.company.id}`,
+        title: `${b.team}조 ${b.company.name}`,
+        node: (
+          <div className="bs-in">
+            <div className="bs-top"><span>{where}</span><span className="num">{when}</span></div>
+            <div>
+              <h2 className="bs-h2">
+                {b.company.name}
+                {tag(b) && <span className="bs-tag">{tag(b)}</span>}
+              </h2>
+              <p className="bs-facts">
+                {b.company.product && <b>{b.company.product}</b>}
+                <span className="num">{[b.booth && `부스 ${b.booth}`, b.company.hall].filter(Boolean).join(" · ")}</span>
+                {b.company.country && <span>{b.company.country}</span>}
+              </p>
+            </div>
+            <div className="bs-grid">
+              <div className="bs-panel">
+                {canScore ? (
+                  <>
+                    <ScoreBlock pre={b.company.score} grade={b.company.grade} agreed={ag} earlier={!ag && e ? e : undefined} later={!!e && dateKey(e.date) > dateKey(date)} by={ag ? name(ag.by) : ""} />
+                    <Factors pre={b.company.pre} f={ag?.f} />
+                    {!ag && !(e && dateKey(e.date) > dateKey(date)) && <p className="bs-decide">회의에서 정할 것: {b.team}조 합의 점수</p>}
+                    {canEdit && (
+                      <button className="bs-btn" onClick={() => setScore(b)}>
+                        <Icon name="edit" size={22} /> {ag ? "점수 고치기" : "점수 입력"}
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <div className="bs-note">
+                    <h3 className="bs-h3">{b.tour || b.company.status === "테크투어" ? "테크투어 기업" : "기업 목록에 없는 기업"}</h3>
+                    {b.company.point && <p><b>확인할 점</b> {b.company.point}</p>}
+                    <p className="m">{b.tour || b.company.status === "테크투어" ? "현장 점수 대상이 아님. 회의에서 시사점과 후속 조사 여부를 정함." : b.added ? "현장에서 일정에 추가한 기업임. 회의에서 후속 조사와 기업 목록 추가 여부를 정함." : "기록에 적힌 기업임. 회의에서 후속 조사와 기업 목록 추가 여부를 정함."}</p>
+                  </div>
+                )}
+                {b.company.summary && <p className="bs-summary">{b.company.summary}</p>}
+              </div>
+              {recordsPanel(b.records, b.company.name, b.arrive ? "이 기업의 기록이 없음. 방문 표시만 있음." : "이 기업의 기록이 없음.")}
+            </div>
+          </div>
+        ),
+      });
+    };
+
+    // Each team's day in order: one slide per company, a tour as an overview slide followed by its stops.
     for (const t of teams) {
-      t.bundles.forEach((b, k) => {
-        const e = evals.get(evalKey(b.team, b.company.id));
-        const ag = e?.date === date ? e : undefined;
-        const pics = b.records.filter((r) => (r.kind === "photo" || r.kind === "video") && (r.thumb || r.file || r.local));
-        const words = b.records.filter((r) => !pics.includes(r));
-        const when = b.arrive ? `${time(b.arrive)}${b.leave ? `–${time(b.leave)}` : ""} 방문` : b.start ? `${b.start} 예정 · 방문 표시 없음` : "계획 외 방문";
-        const tally = (["photo", "video", "memo", "doc", "tiro"] as const).map((kd) => [KIND[kd], b.records.filter((r) => r.kind === kd).length] as const).filter(([, n]) => n);
-        const canEdit = !!me && (b.team === me.team || LEADERS.has(me.role));
+      const es = entriesOf(t);
+      let k = 0;
+      const visits = es.filter((e) => e.kind === "visit").length;
+      for (const e of es) {
+        if (e.kind === "visit") {
+          companySlide(e.b, `${t.team}조 · ${++k}/${visits}`);
+          continue;
+        }
+        const x = e.x;
+        const seen = stopsSeen(x);
         out.push({
-          id: `c-${b.team}-${b.company.id}`,
-          title: `${b.team}조 ${b.company.name}`,
+          id: `t-${t.team}-${x.id}`,
+          title: `${t.team}조 ${tourName(x)}`,
           node: (
             <div className="bs-in">
-              <div className="bs-top"><span>{b.team}조 · {k + 1}/{t.bundles.length}</span><span className="num">{when}</span></div>
-              <div>
-                <h2 className="bs-h2">
-                  {b.company.name}
-                  {!b.planned && <span className="bs-tag">계획 외</span>}
-                </h2>
-                <p className="bs-facts">
-                  {b.company.product && <b>{b.company.product}</b>}
-                  <span className="num">{[b.booth && `부스 ${b.booth}`, b.company.hall].filter(Boolean).join(" · ")}</span>
-                  {b.company.country && <span>{b.company.country}</span>}
-                </p>
-              </div>
+              <div className="bs-top"><span>{t.team}조 · 테크투어</span><span className="num">{x.arrive ? `${time(x.arrive)}${x.leave ? `–${time(x.leave)}` : ""} 참여` : `${x.start} 예정 · 참여 표시 없음`}</span></div>
+              <h2 className="bs-h2">{tourName(x)}</h2>
               <div className="bs-grid">
-                <div className="bs-panel">
-                  <ScoreBlock pre={b.company.score} grade={b.company.grade} agreed={ag} earlier={!ag && e ? e : undefined} later={!!e && dateKey(e.date) > dateKey(date)} by={ag ? name(ag.by) : ""} />
-                  <Factors pre={b.company.pre} f={ag?.f} />
-                  {!ag && !(e && dateKey(e.date) > dateKey(date)) && <p className="bs-decide">회의에서 정할 것: {b.team}조 합의 점수</p>}
-                  {canEdit && (
-                    <button className="bs-btn" onClick={() => setScore(b)}>
-                      <Icon name="edit" size={22} /> {ag ? "점수 고치기" : "점수 입력"}
-                    </button>
-                  )}
-                  {b.company.summary && <p className="bs-summary">{b.company.summary}</p>}
-                </div>
                 <div className="bs-panel bs-scroll">
-                  <h3 className="bs-h3">기록 {b.records.length}건{tally.length ? ` · ${tally.map(([n, c]) => `${n} ${c}`).join(" · ")}` : ""}</h3>
-                  {pics.length > 0 && <Media items={pics} title={b.company.name} name={name} open={(list, i) => setLight({ list, i })} />}
-                  {words.length > 0 && (
-                    <div className="bs-memos">
-                      {words.map((r) => (
-                        <div key={r.id} className="bs-memo">
-                          <span className="w num">{time(r.createdAt)}<br />{name(r.member)}</span>
-                          <span>
-                            {r.kind === "doc" && <b className="mr-2">문서 {r.fileName ?? ""}</b>}
-                            {r.kind === "tiro" && (safeUrl(r.url) ? <a href={safeUrl(r.url)} target="_blank" rel="noopener noreferrer" className="mr-2 font-bold text-navy">Tiro 녹음 열기</a> : <b className="mr-2">Tiro 녹음</b>)}
-                            {r.memo}
-                            {r.local && <span className="bs-tag">보내기 전</span>}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {b.records.length === 0 && <p className="bs-empty">{b.arrive ? "이 기업의 기록이 없음. 방문 표시만 있음." : "이 기업의 기록이 없음."}</p>}
+                  <h3 className="bs-h3">투어 기업 {x.stops.length}개사 · 기록 남긴 기업 {seen.length}개사</h3>
+                  <ol className="bs-stops">
+                    {x.stops.map((b) => (
+                      <li key={b.company.id} className={b.records.length ? "" : "off"}>
+                        <span className="min-w-0">
+                          {b.records.length ? <button className="bs-link" onClick={go(`c-${b.team}-${b.company.id}`)}>{b.company.name}</button> : <b>{b.company.name}</b>}
+                          <span className="s">{[b.booth && `부스 ${b.booth}`, b.company.country].filter(Boolean).join(" · ")}</span>
+                        </span>
+                        <span className="s num">{b.records.length ? `기록 ${b.records.length}` : "기록 없음"}</span>
+                      </li>
+                    ))}
+                  </ol>
                 </div>
+                {recordsPanel(x.records, tourName(x), "기업을 정하지 않은 투어 기록이 없음.")}
               </div>
             </div>
           ),
         });
-      });
+        seen.forEach((b, n) => companySlide(b, `${t.team}조 · 테크투어 ${seed.tours?.[x.id]?.no ?? ""} · ${n + 1}/${seen.length}`));
+      }
     }
 
     // Records that name no company of the day.
@@ -226,8 +323,10 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
     for (const t of teams) {
       const seen = new Set(t.bundles.map((b) => b.company.id));
       for (const b of t.planned) if (!seen.has(b.company.id)) rows.push([`${t.team}조`, b.company.name, "미방문 사유, 재방문 여부"]);
+      for (const x of t.tours) if (!toursOf(t).includes(x)) rows.push([`${t.team}조`, tourName(x), "참여 여부 확인 (참여 표시·기록 없음)"]);
+      for (const b of t.bundles) if (b.adhoc) rows.push([`${t.team}조`, b.company.name, "후속 조사, 기업 목록 추가 여부"]);
     }
-    const tomorrow = next ? teams.map((t) => ({ team: t.team, items: daySchedule(seed, t.team, next).filter((s) => ["방문", "필수", "투어"].includes(s.kind)).slice(0, 4) })) : [];
+    const tomorrow = next ? teams.map((t) => ({ team: t.team, items: daySchedule(seedFor(t.team), t.team, next).filter((s) => ["방문", "필수", "투어"].includes(s.kind)).slice(0, 4) })) : [];
     const PER = 8;
     const pages = Math.max(1, Math.ceil(rows.length / PER));
     for (let pg = 0; pg < pages; pg++) {
@@ -239,7 +338,7 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
         dark: true,
         node: (
           <div className="bs-in">
-            <div className="bs-top"><span>마무리{pages > 1 ? ` ${pg + 1}/${pages}` : ""}</span><span className="num">현장 점수 {all.length - left.length}/{all.length}개사 입력</span></div>
+            <div className="bs-top"><span>마무리{pages > 1 ? ` ${pg + 1}/${pages}` : ""}</span><span className="num">{toScore.length ? `현장 점수 ${toScore.length - left.length}/${toScore.length}개사 입력` : "현장 점수 대상 없음"}</span></div>
             <h2 className="bs-h2">오늘 회의에서 정할 것</h2>
             <table className="bs-dec">
               <thead><tr><th style={{ width: 120 }}>조</th><th style={{ width: "34%" }}>기업</th><th>정할 내용</th></tr></thead>
@@ -269,7 +368,7 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
       });
     }
     return out;
-  }, [seed, day, teamPick, evals, date, dates, at, me, name]);
+  }, [seed, day, teamPick, evals, date, dates, at, me, name, seedFor]);
 
   const n = slides.length;
   const cur = Math.min(i, Math.max(0, n - 1));

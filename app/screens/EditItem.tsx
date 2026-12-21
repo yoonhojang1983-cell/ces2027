@@ -6,7 +6,7 @@ import { Button, Sheet, toast } from "../components/ui";
 import { changeText } from "../lib/edits";
 import { allCompanies, boothOf } from "../lib/plan";
 import { useApp } from "../lib/store";
-import { hhmm, toMinutes } from "../lib/time";
+import { hhmm, lvNow, toMinutes } from "../lib/time";
 
 const BUILDINGS = ["LVCC West", "LVCC North", "LVCC Central", "LVCC South", "Venetian Hall G", "Venetian A–D", "Fontainebleau", "숙소"];
 const LENGTHS = [15, 20, 30, 40, 45, 60, 90];
@@ -17,14 +17,20 @@ function split(place: string) {
   return { building: booth ? place.replace(booth, " ").replace(/\s+/g, " ").replace(/[\s·,#-]+$/, "").trim() : place, booth };
 }
 
-export function EditItem({ id, date, onClose }: { id?: string; date: string; onClose: () => void }) {
+/** `visit`: add a visit that was not on the plan (kind fixed, time now); it goes into the evening briefing by itself. */
+export function EditItem({ id, date, visit, onClose }: { id?: string; date: string; visit?: boolean; onClose: () => void }) {
   const { seed, planSeed, me, editPlan, memberName } = useApp();
   const item = id ? seed?.schedule.find((s) => s.id === id) : undefined;
   const planned = id ? planSeed?.schedule.find((s) => s.id === id) : undefined;
   const p0 = split(item?.place ?? "");
-  const [start, setStart] = useState(item?.start ?? "10:00");
+  const [start, setStart] = useState(() => {
+    if (item) return item.start;
+    const now = lvNow();
+    return visit && now.date === date ? hhmm(Math.floor(now.minutes / 5) * 5) : "10:00";
+  });
   const [minutes, setMinutes] = useState(item?.minutes ?? 30);
   const [kind, setKind] = useState(item?.kind ?? "방문");
+  const isVisit = !item && visit;
   const [title, setTitle] = useState(item?.title ?? "");
   const [building, setBuilding] = useState(p0.building);
   const [booth, setBooth] = useState(p0.booth);
@@ -53,7 +59,7 @@ export function EditItem({ id, date, onClose }: { id?: string; date: string; onC
       const sid = item?.id ?? `X${Date.now().toString(36)}`;
       if (extra.reset || extra.deleted) await editPlan({ schedule: sid, ...extra });
       else await editPlan({ schedule: sid, date: item?.date ?? date, start, minutes, kind: item?.kind ?? kind, title: title.trim(), place, note: note.trim() });
-      toast(extra.reset ? "계획대로 되돌렸어요." : extra.deleted ? `일정을 취소했어요. ${team} 모두에게 보여요.` : `${team} 모두의 일정에 반영했어요.`);
+      toast(extra.reset ? "계획대로 되돌렸어요." : extra.deleted ? `일정을 취소했어요. ${team} 모두에게 보여요.` : isVisit ? "방문을 추가했어요. 회의 브리핑에도 들어가요." : `${team} 모두의 일정에 반영했어요.`);
       onClose();
     } finally {
       setBusy(false);
@@ -62,9 +68,14 @@ export function EditItem({ id, date, onClose }: { id?: string; date: string; onC
 
   const field = "min-h-[3.1rem] w-full rounded-2xl border border-line bg-white px-4 text-[1.05rem] outline-none focus:border-navy";
   return (
-    <Sheet title={item ? "일정 고치기" : "일정 추가"} onClose={onClose}>
+    <Sheet title={item ? "일정 고치기" : isVisit ? "계획 외 방문 추가" : "일정 추가"} onClose={onClose}>
+      {isVisit && (
+        <p className="m-0 text-[1rem]">
+          계획에 없던 기업에 방문했으면 여기에 남겨요. 기업 목록에서 고르거나, 목록에 없으면 이름을 적어요. 저녁 <b>회의 브리핑</b>에 그 기업 장표가 자동으로 생겨요.
+        </p>
+      )}
       <p className="m-0 flex items-center gap-2 text-[0.95rem] text-muted">
-        <Icon name="people" size={20} className="shrink-0" /> 바꾼 내용은 {team} 모두의 폰에 바로 보여요. 누가 언제 바꿨는지도 함께 남아요.
+        <Icon name="people" size={20} className="shrink-0" /> 바꾼 내용은 {team} 모두의 폰에 바로 보여요. 누가 언제 바꿨는지도 함께 남아요. 시간·이름·장소는 저녁 회의 브리핑에서 두 조가 함께 봐요. 메모는 {team}만 봐요.
       </p>
       {item?.edited && (
         <p className="m-0 rounded-2xl bg-white px-4 py-3 text-[0.95rem] card-edge">
@@ -103,7 +114,7 @@ export function EditItem({ id, date, onClose }: { id?: string; date: string; onC
           </div>
         </fieldset>
 
-        {!item && (
+        {!item && !isVisit && (
           <fieldset className="m-0 border-0 p-0">
             <legend className="mb-2 font-bold">종류</legend>
             <div className="flex flex-wrap gap-2">
@@ -117,8 +128,8 @@ export function EditItem({ id, date, onClose }: { id?: string; date: string; onC
         )}
 
         <label className="flex flex-col gap-1.5">
-          <span className="font-bold">이름 (기업명이면 목록에서 고르면 부스가 채워져요)</span>
-          <input list="edit-companies" value={title} onChange={(e) => pickTitle(e.target.value)} className={field} placeholder="예: 기업명, 점심, 재방문" />
+          <span className="font-bold">{isVisit ? "기업 이름 (목록에서 고르면 부스가 채워져요)" : "이름 (기업명이면 목록에서 고르면 부스가 채워져요)"}</span>
+          <input list="edit-companies" value={title} onChange={(e) => pickTitle(e.target.value)} className={field} placeholder={isVisit ? "예: 기업명 (목록에 없으면 그대로 적기)" : "예: 기업명, 점심, 재방문"} />
           <datalist id="edit-companies">
             {companies.map((c) => (
               <option key={c.id + c.status} value={c.name} />
@@ -150,7 +161,7 @@ export function EditItem({ id, date, onClose }: { id?: string; date: string; onC
       </section>
 
       <Button big className="w-full" disabled={!valid || busy} onClick={() => save()}>
-        {item ? `${team} 일정에 반영` : `${team} 일정에 추가`}
+        {item ? `${team} 일정에 반영` : isVisit ? "방문 추가" : `${team} 일정에 추가`}
       </Button>
       {item && (
         <div className="grid grid-cols-2 gap-3">

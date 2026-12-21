@@ -471,6 +471,9 @@ function Review({ day }: { day: Day }) {
               })}
             </ul>
           )}
+          <button onClick={() => nav.open({ kind: "editItem", date: v.date, visit: true })} className="mt-1 flex min-h-[3rem] w-full items-center justify-center gap-2 border-t border-line pt-2 font-bold text-navy">
+            <Icon name="plus" size={20} /> 계획 외 방문 추가
+          </button>
         </section>
 
         <RescoreSection date={v.date} />

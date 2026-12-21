@@ -205,6 +205,14 @@ describe.skipIf(!has)("relay core", () => {
     expect(photo.fileId).toBeUndefined();
     expect(r.captures.find((c: { id: string }) => c.id === "0107-M04-abc-0015").thumb).toBeUndefined();
     expect(m1("review", { date: "7" }).error).toBe("bad_request");
+    // A visit the other team added on site reaches the meeting tablet with the briefing (news only carries one's own team).
+    expect(m4("plan.edit", { key: key(), id: "e9", schedule: "Xadd1", date: "1/7", start: "13:00", minutes: 20, kind: "방문", title: "Test Booth", place: "" }).ok).toBe(true);
+    expect(m1("news", {}).edits.some((e: { schedule: string }) => e.schedule === "Xadd1")).toBe(false);
+    expect(m4("plan.edit", { key: key(), id: "e10", schedule: "Xadd2", date: "1/7", start: "14:00", minutes: 20, kind: "방문", title: "Test Booth Two", place: "", note: "own team only" }).ok).toBe(true);
+    const shared = m1("review", { date: "1/7" }).edits;
+    expect(shared.map((e: { schedule: string }) => e.schedule)).toEqual(["Xadd1", "Xadd2"]);
+    expect(shared[0]).toMatchObject({ scope: "B", title: "Test Booth" });
+    expect(shared.some((e: { note?: string }) => e.note !== undefined)).toBe(false);
     // A preview the phone already keeps is not sent again.
     const again = m1("review", { date: "1/7", have: ["0107-M04-abc-0010"] });
     expect(again.captures.find((c: { id: string }) => c.id === "0107-M04-abc-0010")).toMatchObject({ hasThumb: true, thumb: undefined });
