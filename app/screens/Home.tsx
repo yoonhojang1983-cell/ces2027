@@ -207,14 +207,21 @@ function Field({ day }: { day: Day }) {
 
         {main ? (
           <article className="rounded-[24px] bg-white p-5 shadow-[0_18px_40px_-28px_rgba(10,30,60,0.55)] card-edge">
-            <div className="flex items-baseline justify-between gap-3">
+            <div className="flex items-center justify-between gap-3">
               <p className="m-0 text-[1rem] font-bold text-ember">
                 {visiting ? "방문 중" : main === v.now ? "지금" : "다음"}
                 {!visiting && startsIn > 0 && startsIn < 12 * 60 ? ` · ${spanText(startsIn)} 뒤` : ""}
               </p>
-              <p className="num m-0 text-[1rem] text-muted">
-                {main.start}–{hhmm(endOf(main))}
-              </p>
+              {/* The time, booth or name of this item turned out different on the spot: change it right here
+                  (the same sheet as the schedule tab; the whole team sees the change). */}
+              <span className="flex shrink-0 items-center gap-2">
+                <span className="num text-[1rem] text-muted">
+                  {main.start}–{hhmm(endOf(main))}
+                </span>
+                <button onClick={() => nav.open({ kind: "editItem", id: main.id, date: main.date })} className="press-flat inline-flex h-10 items-center gap-1 whitespace-nowrap rounded-full bg-white px-3 text-[0.9rem] font-bold text-navy ring-1 ring-inset ring-navy/15" aria-label={`${main.title} 일정 고치기`}>
+                  <Icon name="edit" size={15} /> 고치기
+                </button>
+              </span>
             </div>
             <div className="mt-1 flex items-start gap-3">
               <div className="min-w-0 flex-1">
