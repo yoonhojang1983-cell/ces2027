@@ -35,17 +35,62 @@ export async function resizeImage(blob: Blob, max: number, quality = 0.85): Prom
   return await new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("resize"))), "image/jpeg", quality));
 }
 
+const asDataUrl = (b: Blob) =>
+  new Promise<string>((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result as string);
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(b);
+  });
+
+/** Largest preview the relay keeps (one sheet cell); the evening briefing shows it to both teams. */
+export const THUMB_MAX = 45000;
+
+/** Small preview of a photo, or a frame of a video, for lists and the evening briefing. */
 export async function thumbnail(blob: Blob): Promise<string | undefined> {
-  if (!blob.type.startsWith("image/")) return undefined;
   try {
-    const small = await resizeImage(blob, 240, 0.7);
-    return await new Promise((res) => {
-      const r = new FileReader();
-      r.onload = () => res(r.result as string);
-      r.readAsDataURL(small);
-    });
+    if (blob.type.startsWith("video/")) return await videoFrame(blob);
+    if (!blob.type.startsWith("image/")) return undefined;
+    const a = await asDataUrl(await resizeImage(blob, 360, 0.7));
+    return a.length <= THUMB_MAX ? a : await asDataUrl(await resizeImage(blob, 240, 0.6));
   } catch {
     return undefined;
+  }
+}
+
+/** A frame about one second in, 360 px; gives up after a few seconds (some phones cannot decode every video). */
+async function videoFrame(blob: Blob): Promise<string | undefined> {
+  const url = URL.createObjectURL(blob);
+  const v = document.createElement("video");
+  v.muted = true;
+  v.playsInline = true;
+  v.preload = "auto";
+  try {
+    return await new Promise<string | undefined>((res) => {
+      const stop = window.setTimeout(() => res(undefined), 6000);
+      v.onloadedmetadata = () => {
+        v.currentTime = Math.min(1, (v.duration || 2) / 3);
+      };
+      v.onseeked = () => {
+        window.clearTimeout(stop);
+        const k = Math.min(1, 360 / Math.max(v.videoWidth, v.videoHeight, 1));
+        const c = document.createElement("canvas");
+        c.width = Math.round(v.videoWidth * k);
+        c.height = Math.round(v.videoHeight * k);
+        if (!c.width || !c.height) return res(undefined);
+        c.getContext("2d")!.drawImage(v, 0, 0, c.width, c.height);
+        const a = c.toDataURL("image/jpeg", 0.7);
+        res(a.length <= THUMB_MAX ? a : c.toDataURL("image/jpeg", 0.5));
+      };
+      v.onerror = () => {
+        window.clearTimeout(stop);
+        res(undefined);
+      };
+      v.src = url;
+    });
+  } finally {
+    v.removeAttribute("src");
+    URL.revokeObjectURL(url);
   }
 }
 

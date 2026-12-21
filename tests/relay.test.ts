@@ -183,6 +183,38 @@ describe.skipIf(!has)("relay core", () => {
     expect(m5("capture.update", { id: mine, key: key(), companyId: "C002" }).error).toBe("forbidden");
   });
 
+  it("shows the day's records of both teams in the briefing, never cards or receipts", () => {
+    const { login, as } = setup();
+    const m4 = as(login("M04"));
+    const m1 = as(login("M01"));
+    const thumb = "data:image/jpeg;base64,AAAA";
+    m4("capture.chunk", { id: "0107-M04-abc-0010", part: "main", index: 0, total: 1, mime: "image/jpeg", data: "AAAA" });
+    expect(m4("capture.meta", { key: key(), capture: { id: "0107-M04-abc-0010", kind: "photo", part: "main", size: 3, bytes: 3, chunks: 1, companyId: "C001", thumb } }).ok).toBe(true);
+    m4("capture.meta", { key: key(), capture: { id: "0107-M04-abc-0011", kind: "memo", memo: "부스 상담", companyId: "C001" } });
+    m4("capture.meta", { key: key(), capture: { id: "0107-M04-abc-0012", kind: "card", memo: "명함" } });
+    m4("capture.meta", { key: key(), capture: { id: "0107-M04-abc-0013", kind: "receipt", memo: "영수증" } });
+    m4("capture.meta", { key: key(), capture: { id: "0108-M04-abc-0014", kind: "memo", memo: "다음 날" } });
+    // A preview that is not a small image is dropped, the record is still kept.
+    expect(m4("capture.meta", { key: key(), capture: { id: "0107-M04-abc-0015", kind: "memo", memo: "x", thumb: "javascript:alert(1)" } }).ok).toBe(true);
+    const r = m1("review", { date: "1/7" });
+    expect(r.ok).toBe(true);
+    const ids = r.captures.map((c: { id: string }) => c.id).sort();
+    expect(ids).toEqual(["0107-M04-abc-0010", "0107-M04-abc-0011", "0107-M04-abc-0015"]);
+    const photo = r.captures.find((c: { id: string }) => c.id === "0107-M04-abc-0010");
+    expect(photo).toMatchObject({ member: "M04", kind: "photo", companyId: "C001", thumb, file: true });
+    expect(photo.fileId).toBeUndefined();
+    expect(r.captures.find((c: { id: string }) => c.id === "0107-M04-abc-0015").thumb).toBeUndefined();
+    expect(m1("review", { date: "7" }).error).toBe("bad_request");
+    // A preview the phone already keeps is not sent again.
+    const again = m1("review", { date: "1/7", have: ["0107-M04-abc-0010"] });
+    expect(again.captures.find((c: { id: string }) => c.id === "0107-M04-abc-0010")).toMatchObject({ hasThumb: true, thumb: undefined });
+    // A larger picture: any member; the link to the Drive file only for the admin.
+    expect(m1("review.file", { id: "0107-M04-abc-0010" }).data).toMatch(/^data:image\/jpeg;base64,/);
+    expect(m1("review.file", { id: "0107-M04-abc-0010" }).view).toBeUndefined();
+    expect(m1("review.file", { id: "0107-M04-abc-0012" }).error).toBe("not_found");
+    expect(m1("review.file", { id: "0107-M04-abc-0011" }).error).toBe("not_found");
+  });
+
   it("refuses a file record whose parts never arrived", () => {
     const { login, as } = setup();
     const m4 = as(login("M04"));

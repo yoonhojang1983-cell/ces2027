@@ -15,6 +15,7 @@ export type Overlay =
   | { kind: "routeMap"; date: string }
   | { kind: "editItem"; id?: string; date: string }
   | { kind: "officialMap"; id: string }
+  | { kind: "brief"; date: string }
   | null;
 
 export interface Nav {

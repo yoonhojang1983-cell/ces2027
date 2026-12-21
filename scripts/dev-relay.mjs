@@ -87,6 +87,7 @@ export function memoryStore(seedPath) {
       if (c.original && !existing) return "not_found";
       if (!c.original && existing) return true;
       let bytes = 0;
+      let lastFile = Buffer.alloc(0);
       if (needsFile) {
         const got = chunks.get(me.id + "/" + c.id + ":" + part);
         if (!got || !got.size) return "missing_parts";
@@ -97,14 +98,17 @@ export function memoryStore(seedPath) {
           if (!p || p.total !== total) return "missing_parts";
           parts.push(Buffer.from(p.data, "base64"));
         }
-        bytes = Buffer.concat(parts).length;
+        lastFile = Buffer.concat(parts);
+        bytes = lastFile.length;
         if (c.bytes && bytes !== Number(c.bytes)) return "bad_size";
         chunks.delete(me.id + "/" + c.id + ":" + part);
       }
       if (c.original) captures.set(c.id, { ...existing, originalBytes: bytes });
-      else captures.set(c.id, { ...c, member: me.id, bytes });
+      else captures.set(c.id, { ...c, member: me.id, bytes, fileId: needsFile ? "dev-" + c.id : "", _data: needsFile ? `data:${c.mime || "image/jpeg"};base64,` + Buffer.from(lastFile).toString("base64") : "" });
       return true;
     },
+    captures: () => [...captures.values()],
+    captureFile: (c) => ({ data: c.kind === "photo" ? c._data : c.thumb || "", view: "" }),
     updateCapture: (me, id, patch) => {
       const c = captures.get(id);
       if (!c || c.member !== me.id) return false;

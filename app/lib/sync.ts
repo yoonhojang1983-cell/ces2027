@@ -2,7 +2,7 @@
 // Each request carries a key; the relay treats a repeated key as the same request, so resending is safe.
 import { db, getKv, setKv, type Capture } from "./db";
 import { call, RelayError } from "./relay";
-import { onMobileData, resizeImage, toBase64 } from "./files";
+import { onMobileData, resizeImage, THUMB_MAX, toBase64 } from "./files";
 import { lvNow } from "./time";
 
 const CHUNK = 3 * 1024 * 1024; // bytes per request before base64 (Apps Script request limit is far above this)
@@ -104,6 +104,9 @@ async function sendCapture(c: Capture) {
     id: c.id, kind: c.kind, createdAt: c.createdAt, companyId: c.companyId, companyName: c.companyName,
     scheduleId: c.scheduleId, memo: c.memo, url: c.url, fileName: c.fileName, mime: c.mime,
     size: file ? c.size || file.bytes : 0, sha256: c.sha256, part: file?.part, bytes: file?.bytes, chunks: file?.chunks,
+    // The small preview goes along so the evening briefing can show it on every phone.
+    // Cards and receipts keep their preview on the phone only.
+    thumb: c.thumb && c.thumb.length <= THUMB_MAX && c.kind !== "card" && c.kind !== "receipt" ? c.thumb : undefined,
   };
   await call("capture.meta", { key: `${c.id}:meta`, capture: meta });
   await db.captures.update(c.id, { state: "sent", sentAt: Date.now(), sendBlob: undefined });

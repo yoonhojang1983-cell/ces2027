@@ -3,7 +3,8 @@ import { Button, Empty, Pill, Section, Sheet, toast } from "../components/ui";
 import { db, type Capture } from "../lib/db";
 import { useLiveQuery } from "../lib/live";
 import { useNav } from "../lib/nav";
-import { allCompanies } from "../lib/plan";
+import { allCompanies, focusDate } from "../lib/plan";
+import { lvNow } from "../lib/time";
 import { useApp } from "../lib/store";
 import { editCapture, flush } from "../lib/sync";
 
@@ -21,8 +22,10 @@ export function sendSentence(waiting: number, sent: number, online: boolean, ori
 }
 
 export function Summary() {
-  const { sync, online } = useApp();
+  const { sync, online, seed } = useApp();
   const nav = useNav();
+  const clock = lvNow();
+  const briefDate = seed ? focusDate(seed, clock.date, clock.year).date : "1/6";
   const [sending, setSending] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const all = useLiveQuery(() => db.captures.orderBy("createdAt").reverse().toArray(), []) ?? [];
@@ -52,8 +55,11 @@ export function Summary() {
         </Button>
       </Section>
 
-      <Section title="일일 정리본">
-        <p className="m-0 text-muted">관리자가 호텔에서 정리하면 여기에 오늘 정리본이 올라와요.</p>
+      <Section title="회의 브리핑">
+        <p className="m-0 mb-3 text-muted">두 조가 남긴 기록을 날짜별·기업별 장표로 볼 수 있어요.</p>
+        <Button tone="secondary" onClick={() => nav.open({ kind: "brief", date: briefDate })}>
+          브리핑 열기
+        </Button>
       </Section>
 
       <Section title={`내 기록 ${live.length}건`}>

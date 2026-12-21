@@ -459,6 +459,20 @@ function Review({ day }: { day: Day }) {
           )}
         </section>
 
+        {/* The meeting runs from this: both teams' records of the day as slides, one company each. */}
+        <section className="flex items-center gap-4 rounded-[22px] bg-white p-4 card-edge lg:col-span-2 lg:px-6">
+          <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-night text-white">
+            <Icon name="today" size={28} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[1.06rem] font-bold">회의 브리핑</span>
+            <span className="block text-[0.92rem] text-muted">두 조가 오늘 남긴 사진·영상·메모를 기업별 장표로 모았어요. 회의 때 태블릿이나 TV에 띄워요.</span>
+          </span>
+          <Button className="shrink-0" onClick={() => nav.open({ kind: "brief", date: v.date })}>
+            열기
+          </Button>
+        </section>
+
         <RescoreSection date={v.date} />
 
         {photos.length > 0 && (

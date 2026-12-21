@@ -135,7 +135,7 @@ export function RescoreSection({ date }: { date: string }) {
   );
 }
 
-function RescoreSheet({ team, company, booth, date, saved, current, draft, readOnly, onClose }: { team: string; company: Company; booth?: string; date: string; saved?: EvalRow; current?: EvalRow; draft?: EvalRow; readOnly: boolean; onClose: () => void }) {
+export function RescoreSheet({ team, company, booth, date, saved, current, draft, readOnly, onClose }: { team: string; company: Company; booth?: string; date: string; saved?: EvalRow; current?: EvalRow; draft?: EvalRow; readOnly: boolean; onClose: () => void }) {
   const { me, memberName } = useApp();
   const pre = company.pre;
   // The pre-trip score where it is a whole point (a half is left to the meeting).
