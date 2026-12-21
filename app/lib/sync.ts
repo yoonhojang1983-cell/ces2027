@@ -17,6 +17,21 @@ const emit = () => listeners.forEach((f) => f());
 
 export const uid = () => crypto.randomUUID();
 
+/** Show a change to the send queue and start sending (for callers that write the queue themselves). */
+export function kick() {
+  emit();
+  void flush();
+}
+
+// A re-score's local copy learns the outcome of its own request (matched by key, never by clock).
+async function markEval(key: string, patch: { sent?: boolean; sentAt?: number; refused?: boolean }) {
+  await db.transaction("rw", db.kv, async () => {
+    const local = await getKv<Record<string, { rev?: string }>>("evalsLocal", {});
+    const k = Object.keys(local).find((x) => local[x].rev === key);
+    if (k) await setKv("evalsLocal", { ...local, [k]: { ...local[k], ...patch } });
+  });
+}
+
 export async function enqueue(action: string, payload: Record<string, unknown>, label: string) {
   const key = uid();
   await db.outbox.add({ key, action, payload, label, createdAt: Date.now(), tries: 0 });
@@ -117,10 +132,12 @@ export async function flush(): Promise<void> {
       try {
         await call(o.action, { ...o.payload, key: o.key });
         await db.outbox.delete(o.key);
+        if (o.action === "eval.save") await markEval(o.key, { sent: true, sentAt: Date.now() });
       } catch (e) {
         // Refused for good (bad data, not allowed): sending it again would never work.
-        if (e instanceof RelayError && (e.code === "bad_request" || e.code === "forbidden")) {
+        if (e instanceof RelayError && (e.code === "bad_request" || e.code === "forbidden" || e.code === "conflict")) {
           await db.outbox.delete(o.key);
+          if (o.action === "eval.save") await markEval(o.key, { refused: true });
           emit();
           continue;
         }

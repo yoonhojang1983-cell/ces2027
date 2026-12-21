@@ -20,6 +20,7 @@ import { useWakeLock } from "../lib/wake";
 import { CHECK_KINDS, useChecks, useTeamArrival } from "../lib/checkins";
 import { useVisitNow } from "../lib/visit";
 import { CaptureRow } from "../components/CaptureRow";
+import { RescoreSection } from "./Rescore";
 
 const VISIT = new Set(["방문", "필수", "투어"]);
 
@@ -457,6 +458,8 @@ function Review({ day }: { day: Day }) {
             </ul>
           )}
         </section>
+
+        <RescoreSection date={v.date} />
 
         {photos.length > 0 && (
           <section aria-label="오늘 찍은 사진">

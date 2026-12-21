@@ -19,6 +19,8 @@ export interface Company {
   hall?: string;
   grade?: string;
   score?: number;
+  /** Pre-trip 5-factor scores, 1–5 each (기술성·권리성·시장성·사업성·전략 정합도); halves are two scorers' average. */
+  pre?: number[];
   date?: string;
   team?: string;
   near?: string;
@@ -158,6 +160,27 @@ export interface News {
   locations: MemberLocation[];
   checkins: CheckinRow[];
   edits?: ScheduleEdit[];
+  evals?: EvalRow[];
+}
+
+/** A team's agreed field re-score of one company, entered at the daily meeting (latest save wins). */
+export interface EvalRow {
+  team: string;
+  company: string;
+  name?: string;
+  date: string;
+  f: number[]; // five factors, whole points 1–5
+  total: number; // sum × 4, out of 100
+  note: string;
+  by: string;
+  at: number;
+  /** The id of the save (its outbox key): the relay keeps it, so a phone knows its own save by id, not by clock. */
+  rev?: string;
+  // On this phone only, until the relay shows the save:
+  pending?: boolean; // waiting to be sent
+  sent?: boolean; // the relay accepted it
+  sentAt?: number; // local clock, compared only with the local clock
+  refused?: boolean; // the relay refused it; kept so it can be saved again
 }
 
 export interface MapBase {

@@ -189,4 +189,41 @@ describe.skipIf(!has)("relay core", () => {
     expect(m4("capture.meta", { key: key(), capture: { id: "0107-M04-abc-0002", kind: "photo", part: "main", size: 10 } }).error).toBe("missing_parts");
     expect(m4("capture.meta", { key: key(), capture: { id: "0107-M04-abc-0003", kind: "memo", memo: "x" } }).ok).toBe(true);
   });
+
+  it("keeps one agreed re-score per team and company", () => {
+    const { login, as } = setup();
+    const b = as(login("M04")); // a B team member
+    const score = { company: "C059", name: "Test Co", date: "1/7", f: [4, 3, 4, 4, 5], note: "실증 사례 확인" };
+    expect(b("eval.save", { ...score, key: key() })).toEqual({ ok: true, total: 80 });
+    // A member cannot score for the other team; a leader can (one tablet at the meeting).
+    expect(b("eval.save", { ...score, team: "A", key: key() }).error).toBe("forbidden");
+    const lead = as(login("M01"));
+    const revOf = () => (as(login("M05"))("news").evals as { company: string; rev: string }[]).find((e) => e.company === "C059")!.rev;
+    // Replacing someone else's score needs the score it was made from.
+    expect(lead("eval.save", { ...score, team: "B", f: [5, 3, 4, 4, 5], key: key() }).error).toBe("conflict");
+    expect(lead("eval.save", { ...score, team: "B", f: [5, 3, 4, 4, 5], base: revOf(), key: key() }).total).toBe(84);
+    // Scores are whole points from 1 to 5, five of them.
+    expect(b("eval.save", { ...score, f: [4, 3, 4, 4], key: key() }).error).toBe("bad_request");
+    expect(b("eval.save", { ...score, f: [4, 3, 4, 4, 3.5], key: key() }).error).toBe("bad_request");
+    expect(b("eval.save", { ...score, f: [0, 3, 4, 4, 5], key: key() }).error).toBe("bad_request");
+    expect(b("eval.save", { ...score, f: ["4", 3, 4, 4, 5], key: key() }).error).toBe("bad_request");
+    expect(b("eval.save", { ...score, f: [true, 3, 4, 4, 5], key: key() }).error).toBe("bad_request");
+    // Only plan companies, trip dates and teams A or B.
+    expect(b("eval.save", { ...score, company: "C999", key: key() }).error).toBe("bad_request");
+    expect(b("eval.save", { ...score, date: "2027-01-07", key: key() }).error).toBe("bad_request");
+    expect(lead("eval.save", { ...score, team: "C", key: key() }).error).toBe("bad_request");
+    // The latest save wins, and both teams see it.
+    const seen = as(login("M02"))("news").evals as { team: string; company: string; total: number; by: string }[];
+    expect(seen.filter((e) => e.company === "C059")).toEqual([expect.objectContaining({ team: "B", total: 84, by: "M01" })]);
+    // A save made from an older score than the current one (here the leader's) is refused.
+    expect(b("eval.save", { ...score, base: "old", key: key() }).error).toBe("conflict");
+    // Made from the current one it goes in, and keeps its request key as its id.
+    const k = key();
+    expect(b("eval.save", { ...score, base: revOf(), key: k }).ok).toBe(true);
+    expect(revOf()).toBe(k);
+    // Replacing one's own save needs no base.
+    const k2 = key();
+    expect(b("eval.save", { ...score, key: k2 }).ok).toBe(true);
+    expect(revOf()).toBe(k2);
+  });
 });

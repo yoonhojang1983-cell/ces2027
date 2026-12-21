@@ -5,8 +5,9 @@ import { call, RelayError } from "./relay";
 import { flush, onSyncChange, startSync, syncState, type SyncState } from "./sync";
 import { applyEdits } from "./edits";
 import { mapsComplete } from "./ces";
+import { settledEvals } from "./evals";
 import { enqueue, uid } from "./sync";
-import type { MapBase, Member, News, OfficialMap, ScheduleEdit, Seed } from "./types";
+import type { EvalRow, MapBase, Member, News, OfficialMap, ScheduleEdit, Seed } from "./types";
 
 export interface Settings {
   scale: 1 | 1.15 | 1.3;
@@ -198,11 +199,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [ready, me, refreshSeed]);
 
   const refreshNews = useCallback(async () => {
+    const asked = Date.now();
     const r = await call<News>("news").catch((e: unknown) => {
       if (e instanceof RelayError && e.code === "auth") setRelogin(true);
       throw e;
     });
-    const n: News = { now: r.now, notices: r.notices, locations: r.locations, checkins: r.checkins, edits: r.edits ?? [] };
+    const n: News = { now: r.now, notices: r.notices, locations: r.locations, checkins: r.checkins, edits: r.edits ?? [], evals: r.evals ?? [] };
     // Colleagues' positions and SOS positions stay in memory only, never in the device database.
     await setKv("news", { ...n, locations: [], notices: n.notices.map(({ pos: _pos, ...rest }) => rest) });
     setNews(n);
@@ -217,6 +219,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const left = m.filter((e) => !seen.has(e.id) && !refused.has(e.id));
       if (left.length !== m.length) void setKv("myEdits", left);
       return left;
+    });
+    // Re-scores saved here that the relay has settled (matched by save id), read and written in one go
+    // so a save made meanwhile is not lost.
+    await db.transaction("rw", db.kv, async () => {
+      const local = await getKv<Record<string, EvalRow>>("evalsLocal", {});
+      const keep = settledEvals(local, n.evals ?? [], asked);
+      if (Object.keys(keep).length !== Object.keys(local).length) await setKv("evalsLocal", keep);
     });
   }, []);
 
