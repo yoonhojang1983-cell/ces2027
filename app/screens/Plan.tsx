@@ -150,7 +150,7 @@ export function Plan() {
             {view === "google" && <GoogleDay mid={seed.mymaps} stops={day.stops} title={`${d} ${me.team}조 동선`} />}
           </div>
           <div className="min-w-0">
-          <DayBar items={day.items} groups={day.groups} date={d} now={isToday ? clock.minutes : undefined} onPick={(id) => document.getElementById(`it-${id}`)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })} />
+          <DayBar items={day.items} groups={day.groups} date={d} now={isToday ? clock.minutes : undefined} onAdd={() => nav.open({ kind: "editItem", date: d })} onPick={(id) => document.getElementById(`it-${id}`)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })} />
           <Timeline items={day.items} groups={day.groups} stops={day.stops} nowId={nowItem?.id} past={(s) => isToday && endOf(s) <= clock.minutes} openCompany={(id) => nav.open({ kind: "company", id })} />
           <div className="gut flex flex-col gap-3 pt-4 lg:px-0">
             <button onClick={() => nav.open({ kind: "editItem", date: d })} className="btn-secondary flex min-h-[3.4rem] items-center justify-center gap-2 rounded-2xl font-bold">
@@ -569,7 +569,7 @@ const fillOf = (k: Kind) => (k === "move" ? MOVE_FILL : KIND_COLOR[k]);
  * has no room moves to a second line, or is left to the detailed list underneath. Visits and must-dos
  * always try to keep their name, however short.
  */
-function DayBar({ items, groups, date, now, onPick }: { items: ScheduleItem[]; groups: Group[]; date: string; now?: number; onPick: (id: string) => void }) {
+function DayBar({ items, groups, date, now, onPick, onAdd }: { items: ScheduleItem[]; groups: Group[]; date: string; now?: number; onPick: (id: string) => void; onAdd?: () => void }) {
   const [box, W] = useWidth();
   if (!items.length) return null;
   const first = Math.min(...items.map((s) => toMinutes(s.start)));
@@ -643,6 +643,12 @@ function DayBar({ items, groups, date, now, onPick }: { items: ScheduleItem[]; g
             {visits > 0 && <> · 기업 방문 <span className="num">{visits}</span>개사</>}
           </p>
         </div>
+        {/* Found at the top of the day too (the same button also closes the list at the bottom). */}
+        {onAdd && (
+          <button onClick={onAdd} className="press-flat inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-4 text-[0.95rem] font-bold text-navy ring-1 ring-inset ring-navy/20">
+            <Icon name="plus" size={18} /> 일정 추가
+          </button>
+        )}
       </header>
 
       {nowIn && (
