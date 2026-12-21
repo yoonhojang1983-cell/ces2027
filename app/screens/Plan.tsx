@@ -141,8 +141,29 @@ export function Plan() {
       {hang &&
         createPortal(
           <button type="button" onClick={() => nav.open({ kind: "editItem", date: d })} aria-label={`${d.split("/")[0]}월 ${d.split("/")[1]}일 일정 추가`} className="add-bubble">
-            <Icon name="plus" size={22} />
-            <span>일정</span>
+            {/* Body and tail are one outline, so the bubble reads as a single shape (one stroke, one shadow). */}
+            <svg className="add-bubble-shape" viewBox="0 0 60 62" preserveAspectRatio="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="add-bubble-fill" x1="0" y1="0" x2="0.35" y2="1">
+                  <stop offset="0" stopColor="#2a6bc0" />
+                  <stop offset="0.55" stopColor="#164584" />
+                  <stop offset="1" stopColor="var(--color-navy)" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M18 2H42A16 16 0 0 1 58 18V34A16 16 0 0 1 42 50H26C21 55 14 59 5 60C8 56 9.5 52 8.5 47.5C4.5 44.5 2 39.5 2 34V18A16 16 0 0 1 18 2Z"
+                fill="url(#add-bubble-fill)"
+                stroke="#fff"
+                strokeWidth="2"
+                strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
+              />
+              <path d="M18 4.5H42A13.5 13.5 0 0 1 55.5 18" fill="none" stroke="rgba(255,255,255,.28)" strokeWidth="1" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            </svg>
+            <span className="add-bubble-in">
+              <Icon name="plus" size={20} />
+              <span>일정</span>
+            </span>
           </button>,
           hang,
         )}
