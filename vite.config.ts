@@ -20,6 +20,7 @@ export default defineConfig(({ command }) => ({
       includeAssets: ["icons/*.png", "map/base.json"],
       workbox: {
         globPatterns: ["**/*.{js,css,html,png,webp,json,woff2}"],
+        globIgnores: ["**/og.png"], // the link preview card is for messengers, not the app
         // Web fonts (Pretendard from jsDelivr, Sora from Google Fonts) are kept after the first
         // load, so the app keeps its type offline. Until then the system font is used.
         runtimeCaching: [

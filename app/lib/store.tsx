@@ -5,7 +5,7 @@ import { call, RelayError } from "./relay";
 import { flush, onSyncChange, startSync, syncState, type SyncState } from "./sync";
 import { applyEdits } from "./edits";
 import { enqueue, uid } from "./sync";
-import type { MapBase, Member, News, ScheduleEdit, Seed } from "./types";
+import type { MapBase, Member, News, OfficialMap, ScheduleEdit, Seed } from "./types";
 
 export interface Settings {
   scale: 1 | 1.15 | 1.3;
@@ -35,6 +35,8 @@ interface Ctx {
   refreshNews: () => Promise<void>;
   /** Company photos kept on this device (company id → small WebP data URL). */
   photos: Record<string, string>;
+  /** The official CES campus maps kept on this device (empty until downloaded). */
+  maps: OfficialMap[];
   memberName: (id: string) => string;
   /** The relay no longer accepts this device's session (expired or revoked): sign in again, records stay. */
   relogin: boolean;
@@ -54,6 +56,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Member | null>(null);
   const [seed, setSeed] = useState<Seed | null>(null); // as planned
   const [photos, setPhotos] = useState<Record<string, string>>({});
+  const [maps, setMaps] = useState<OfficialMap[]>([]);
   const [mine, setMine] = useState<ScheduleEdit[]>([]); // my changes not yet seen back from the relay
   const [base, setBase] = useState<MapBase | null>(null);
   const [news, setNews] = useState<News | null>(null);
@@ -67,6 +70,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setMe(await getKv<Member | null>("me", null));
       setSeed(await getKv<Seed | null>("seed", null));
       setPhotos((await getKv<{ v: string; map: Record<string, string> } | null>("photos", null))?.map ?? {});
+      setMaps((await getKv<{ v: string; list: OfficialMap[] } | null>("maps", null))?.list ?? []);
       setNews(await getKv<News | null>("news", null));
       setMine(await getKv<ScheduleEdit[]>("myEdits", []));
       const saved = await getKv<Partial<Settings>>("settings", {});
@@ -128,6 +132,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
       gone = true;
     };
   }, [ready, me, seed?.photosV, online]);
+
+  // The official campus maps follow the same rule (about 1.5 MB, once per version).
+  useEffect(() => {
+    const v = seed?.mapsV;
+    if (!ready || !me || !v || !navigator.onLine) return;
+    let gone = false;
+    void (async () => {
+      if ((await getKv<{ v: string } | null>("maps", null))?.v === v) return;
+      const r = await call<{ maps: OfficialMap[] }>("maps").catch(() => null);
+      if (!r || gone || !r.maps?.length) return;
+      await setKv("maps", { v, list: r.maps });
+      setMaps(r.maps);
+    })();
+    return () => {
+      gone = true;
+    };
+  }, [ready, me, seed?.mapsV, online]);
 
   // The admin's schedule and company changes reach phones by themselves: when the app opens or
   // comes back to the front, the seed is fetched again if the copy here is over an hour old.
@@ -254,8 +275,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ ready, me, seed: merged, planSeed: seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos }),
-    [ready, me, merged, seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos],
+    () => ({ ready, me, seed: merged, planSeed: seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos, maps }),
+    [ready, me, merged, seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos, maps],
   );
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

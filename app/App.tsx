@@ -20,6 +20,7 @@ import { Settings } from "./screens/Settings";
 import { Sos } from "./screens/Sos";
 import { sendSentence, Summary } from "./screens/Summary";
 import { Plan, RouteMapFull } from "./screens/Plan";
+import { OfficialMapView } from "./components/OfficialMap";
 import { EditItem } from "./screens/EditItem";
 import { APP_NEWS, APP_VERSION } from "./version";
 
@@ -367,6 +368,7 @@ function Shell() {
       {overlay?.kind === "mates" && <MatesSheet onClose={close} focus={overlay.focus} />}
       {overlay?.kind === "amenities" && <Amenities onClose={close} at={overlay.at} />}
       {overlay?.kind === "routeMap" && <RouteMapFull date={overlay.date} onClose={close} />}
+      {overlay?.kind === "officialMap" && <OfficialMapView id={overlay.id} onClose={close} />}
       {overlay?.kind === "editItem" && <EditItem id={overlay.id} date={overlay.date} onClose={close} />}
     </NavCtx.Provider>
   );

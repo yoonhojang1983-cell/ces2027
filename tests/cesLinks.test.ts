@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boothId, boothPlanUrl, CES } from "../app/components/CesLinks";
+import { boothId, boothPlanUrl, CES } from "../app/lib/ces";
 
 describe("CES booth links", () => {
   it("keeps real booth numbers and suite codes", () => {

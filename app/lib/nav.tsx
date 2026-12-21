@@ -14,6 +14,7 @@ export type Overlay =
   | { kind: "amenities"; at?: import("./route").StopKey }
   | { kind: "routeMap"; date: string }
   | { kind: "editItem"; id?: string; date: string }
+  | { kind: "officialMap"; id: string }
   | null;
 
 export interface Nav {

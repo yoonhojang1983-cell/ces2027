@@ -37,6 +37,14 @@ describe.skipIf(!has)("relay core", () => {
     expect(typeof r.photos).toBe("object");
   });
 
+  it("gives the official campus maps only to a signed-in member", () => {
+    const { relay, login, as } = setup();
+    expect(relay.handle({ action: "maps" })).toEqual({ ok: false, error: "auth" });
+    const r = as(login("M04"))("maps");
+    expect(r.ok).toBe(true);
+    expect(Array.isArray(r.maps)).toBe(true);
+  });
+
   it("rejects a Google account that is not registered", () => {
     const { relay } = setup();
     expect(relay.handle({ action: "login", idToken: "bad" }).error).toBe("bad_token");

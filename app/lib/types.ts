@@ -109,6 +109,15 @@ export interface Seed {
   mymaps?: string; // id of the delegation's Google My Maps map (shared with members only)
   brand?: { hotel?: string }; // the hotel's logo as a data URL (private seed only)
   photosV?: string; // version of the company photo package (relay action "photos")
+  mapsV?: string; // version of the official campus map package (relay action "maps")
+}
+
+/** An official CES campus map kept on the device: its PDF pages as images. */
+export interface OfficialMap {
+  id: string; // lvcc | venetian | cspace
+  label: string;
+  pdf: string; // the original PDF on ces.tech
+  pages: { w: number; h: number; src: string }[];
 }
 
 export interface Notice {

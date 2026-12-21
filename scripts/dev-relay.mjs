@@ -35,6 +35,10 @@ export function memoryStore(seedPath) {
       const p = join(dirname(seedPath), "photos.json");
       return existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : {};
     },
+    maps: () => {
+      const p = join(dirname(seedPath), "maps.json");
+      return existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : [];
+    },
     hash: (s) => createHash("sha256").update(s).digest("hex"),
     newToken: () => randomUUID() + randomUUID(),
     getSession: (h) => sessions.get(h) ?? null,
