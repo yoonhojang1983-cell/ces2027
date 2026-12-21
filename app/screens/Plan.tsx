@@ -1,6 +1,7 @@
 // The schedule as places: pick a day, see its route (our map or the delegation's Google My Maps),
 // then the day's items grouped by the building they happen in.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { CityMap } from "../components/CityMap";
 import { Icon } from "../components/Icon";
 import { CaptureRow } from "../components/CaptureRow";
@@ -53,6 +54,8 @@ export function Plan() {
   const [date, setDate] = useState<string | null>(null);
   const d = date ?? focus?.date ?? dates[0];
   const isToday = !!focus && !focus.preview && d === focus.date;
+  const [hang, setHang] = useState<HTMLElement | null>(null);
+  useEffect(() => setHang(document.getElementById("head-hang")), []);
 
   const day = useMemo(() => {
     if (!seed || !me || !d) return null;
@@ -74,7 +77,7 @@ export function Plan() {
       {/* On a wide screen this bar stays under the header, so the map below it never moves. */}
       <div className="gut flex flex-col gap-2 bg-night pb-2.5 pt-2 text-white md:flex-row md:items-center md:justify-between md:gap-6 md:py-3 lg:sticky lg:top-[calc(60px+env(safe-area-inset-top))] lg:z-20 lg:h-[76px] lg:py-0">
         {/* Days: one slim segmented track; the white tab slides to the chosen day. */}
-        <div className="relative grid rounded-[14px] bg-white/[0.07] p-[3px] ring-1 ring-inset ring-white/10 md:w-[24rem]" style={{ gridTemplateColumns: `repeat(${dates.length}, minmax(0, 1fr))` }} role="group" aria-label="날짜">
+        <div className="relative grid rounded-[14px] bg-white/[0.07] p-[3px] ring-1 ring-inset ring-white/10 max-md:mr-[62px] md:w-[24rem]" style={{ gridTemplateColumns: `repeat(${dates.length}, minmax(0, 1fr))` }} role="group" aria-label="날짜">
           {dayIdx >= 0 && (
             <span
               aria-hidden
@@ -102,7 +105,7 @@ export function Plan() {
           })}
         </div>
         {/* How to look at the day: quiet text tabs with icons, a soft pill behind the chosen one. */}
-        <div className="relative grid grid-cols-3 md:w-[27rem]" role="tablist" aria-label="보는 방식">
+        <div className="relative grid grid-cols-3 md:mr-[66px] md:w-[27rem]" role="tablist" aria-label="보는 방식">
           {viewIdx >= 0 && (
             <span
               aria-hidden
@@ -134,6 +137,15 @@ export function Plan() {
           ))}
         </div>
       </div>
+      {/* Plans change on the floor: a bubble hanging under the header adds to the chosen day from anywhere on this screen. */}
+      {hang &&
+        createPortal(
+          <button type="button" onClick={() => nav.open({ kind: "editItem", date: d })} aria-label={`${d.split("/")[0]}월 ${d.split("/")[1]}일 일정 추가`} className="add-bubble">
+            <Icon name="plus" size={22} />
+            <span>일정</span>
+          </button>,
+          hang,
+        )}
 
       {view === "booth" ? (
         <div className="gut pt-4">
@@ -150,7 +162,7 @@ export function Plan() {
             {view === "google" && <GoogleDay mid={seed.mymaps} stops={day.stops} title={`${d} ${me.team}조 동선`} />}
           </div>
           <div className="min-w-0">
-          <DayBar items={day.items} groups={day.groups} date={d} now={isToday ? clock.minutes : undefined} onAdd={() => nav.open({ kind: "editItem", date: d })} onPick={(id) => document.getElementById(`it-${id}`)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })} />
+          <DayBar items={day.items} groups={day.groups} date={d} now={isToday ? clock.minutes : undefined} onPick={(id) => document.getElementById(`it-${id}`)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })} />
           <Timeline items={day.items} groups={day.groups} stops={day.stops} nowId={nowItem?.id} past={(s) => isToday && endOf(s) <= clock.minutes} openCompany={(id) => nav.open({ kind: "company", id })} />
           <div className="gut flex flex-col gap-3 pt-4 lg:px-0">
             <button onClick={() => nav.open({ kind: "editItem", date: d })} className="btn-secondary flex min-h-[3.4rem] items-center justify-center gap-2 rounded-2xl font-bold">
@@ -569,7 +581,7 @@ const fillOf = (k: Kind) => (k === "move" ? MOVE_FILL : KIND_COLOR[k]);
  * has no room moves to a second line, or is left to the detailed list underneath. Visits and must-dos
  * always try to keep their name, however short.
  */
-function DayBar({ items, groups, date, now, onPick, onAdd }: { items: ScheduleItem[]; groups: Group[]; date: string; now?: number; onPick: (id: string) => void; onAdd?: () => void }) {
+function DayBar({ items, groups, date, now, onPick }: { items: ScheduleItem[]; groups: Group[]; date: string; now?: number; onPick: (id: string) => void }) {
   const [box, W] = useWidth();
   if (!items.length) return null;
   const first = Math.min(...items.map((s) => toMinutes(s.start)));
@@ -643,12 +655,6 @@ function DayBar({ items, groups, date, now, onPick, onAdd }: { items: ScheduleIt
             {visits > 0 && <> · 기업 방문 <span className="num">{visits}</span>개사</>}
           </p>
         </div>
-        {/* Found at the top of the day too (the same button also closes the list at the bottom). */}
-        {onAdd && (
-          <button onClick={onAdd} className="press-flat inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-4 text-[0.95rem] font-bold text-navy ring-1 ring-inset ring-navy/20">
-            <Icon name="plus" size={18} /> 일정 추가
-          </button>
-        )}
       </header>
 
       {nowIn && (

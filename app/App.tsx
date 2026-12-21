@@ -316,6 +316,8 @@ function Shell() {
               {sendSentence(sync.waiting, sync.sent, online, sync.originals)}
             </p>
           )}
+          {/* A screen can hang a floating button just under the header (it follows the header's real height). */}
+          <div id="head-hang" className="pointer-events-none absolute inset-x-0 top-full" />
         </header>
 
         {/* On a wide screen the map on Home and the schedule stays put: its column must reach this far down (96px). */}
