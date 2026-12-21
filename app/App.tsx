@@ -6,6 +6,7 @@ import { Icon } from "./components/Icon";
 import { toast, ToastHost } from "./components/ui";
 import { openedAsApp } from "./lib/install";
 import { haptic, installTapHaptics, setHaptics } from "./lib/haptic";
+import { installAutoFullscreen } from "./lib/wake";
 import { useLocationShare } from "./lib/location";
 import { NavCtx, type Nav, type Overlay, type PlanView, type Tab } from "./lib/nav";
 import { AppProvider, useApp } from "./lib/store";
@@ -48,6 +49,10 @@ function Gate() {
   const { ready, me, relogin, settings } = useApp();
   useEffect(() => setHaptics(settings.haptics !== false), [settings.haptics]);
   useEffect(() => installTapHaptics(), []);
+  // Phones and tablets: full screen by default (Settings can turn it off).
+  const fullOn = useRef(settings.fullscreen !== false);
+  fullOn.current = settings.fullscreen !== false;
+  useEffect(() => installAutoFullscreen(() => fullOn.current), []);
   const [browse, setBrowse] = useState(() => openedAsApp() || sessionStorage.getItem("browse") === "1");
   if (!browse) {
     return (

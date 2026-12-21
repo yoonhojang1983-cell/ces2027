@@ -3,7 +3,7 @@ import { Button, Section, Sheet } from "../components/ui";
 import { roleLabel } from "../lib/plan";
 import { useApp } from "../lib/store";
 import { setClockOffset } from "../lib/time";
-import { toggleFullscreen } from "../lib/wake";
+import { LAUNCHED_FULL, toggleFullscreen, wantsAutoFullscreen } from "../lib/wake";
 import { APP_VERSION } from "../version";
 import type { Updates } from "../App";
 
@@ -42,9 +42,26 @@ export function Settings({ onClose, update }: { onClose: () => void; update: Upd
         </label>
       </Section>
       <Section title="화면">
-        <Button tone="secondary" onClick={toggleFullscreen}>
-          전체화면 켜기·끄기
-        </Button>
+        {LAUNCHED_FULL ? (
+          <p className="m-0">설치한 앱은 늘 전체화면으로 열려요. 시계·배터리는 화면 위쪽 끝을 아래로 쓸어내리면 보여요.</p>
+        ) : wantsAutoFullscreen() ? (
+          <label data-no-autofull className="flex min-h-[3rem] items-center gap-3 font-bold">
+            <input
+              type="checkbox"
+              checked={settings.fullscreen !== false}
+              onChange={(e) => {
+                setSettings({ fullscreen: e.target.checked });
+                if (e.target.checked !== !!document.fullscreenElement) toggleFullscreen();
+              }}
+              className="h-6 w-6"
+            />
+            늘 전체화면으로 보기
+          </label>
+        ) : (
+          <Button tone="secondary" data-no-autofull onClick={toggleFullscreen}>
+            전체화면 켜기·끄기
+          </Button>
+        )}
       </Section>
       <Section title="자료">
         <div className="flex flex-col gap-2">

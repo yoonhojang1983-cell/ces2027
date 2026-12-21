@@ -52,7 +52,10 @@ export default defineConfig(({ command }) => ({
         lang: "ko",
         start_url: "/ces2027/?app=1",
         scope: "/ces2027/",
-        display: "standalone",
+        // Installed on a phone or tablet it opens full screen (no status or navigation bar);
+        // where fullscreen is not offered it falls back to a normal app window.
+        display: "fullscreen",
+        display_override: ["fullscreen", "standalone"],
         orientation: "any",
         background_color: "#061A36",
         theme_color: "#0A1E3C",

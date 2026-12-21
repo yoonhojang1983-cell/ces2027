@@ -18,8 +18,9 @@ export interface Settings {
   shareSince: number; // when sharing was last switched on; positions sent before a switch-off are refused
   shareAsked: boolean; // the first-run consent question was answered (yes or no)
   haptics: boolean; // short vibration on each touch
+  fullscreen: boolean; // phones and tablets: full screen by default
 }
-const defaultSettings: Settings = { scale: 1, contrast: false, share: false, shareMode: "24h", sharePaused: false, shareSince: 0, shareAsked: false, haptics: true };
+const defaultSettings: Settings = { scale: 1, contrast: false, share: false, shareMode: "24h", sharePaused: false, shareSince: 0, shareAsked: false, haptics: true, fullscreen: true };
 
 interface Ctx {
   ready: boolean;

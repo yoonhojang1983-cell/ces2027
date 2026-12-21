@@ -14,7 +14,7 @@ import { setPick, usePicks } from "../lib/picks";
 import { useApp } from "../lib/store";
 import { dateKey, dateLabel, hhmm, lvNow, toMinutes } from "../lib/time";
 import type { EvalRow } from "../lib/types";
-import { useWakeLock } from "../lib/wake";
+import { toggleFullscreen, useWakeLock } from "../lib/wake";
 import { RescoreSheet } from "./Rescore";
 
 const W = 1600;
@@ -561,11 +561,9 @@ function Deck({ slides, at, go, onClose, bar, paused }: { slides: Slide[]; at: n
     document.addEventListener("fullscreenchange", on);
     return () => document.removeEventListener("fullscreenchange", on);
   }, []);
-  const toggleFull = useCallback(() => {
-    if (document.fullscreenElement) void document.exitFullscreen();
-    // The whole page, so the large photo view and the score sheet (outside the slides) show in full screen too.
-    else void document.documentElement.requestFullscreen?.().catch(() => undefined);
-  }, []);
+  // The whole page, so the large photo view and the score sheet (outside the slides) show in full screen too.
+  // Turned off here, it stays off (phones and tablets otherwise go back to full screen on the next tap).
+  const toggleFull = useCallback(() => toggleFullscreen(), []);
   useEffect(() => {
     if (paused) return;
     const on = (e: KeyboardEvent) => {
@@ -600,7 +598,7 @@ function Deck({ slides, at, go, onClose, bar, paused }: { slides: Slide[]; at: n
         <button className="bs-field" onClick={() => go(at - 1)} disabled={at === 0} aria-label="이전 장표">◀</button>
         <span className="num w-[4.2rem] shrink-0 whitespace-nowrap text-center font-semibold" aria-live="polite">{n ? at + 1 : 0} / {n}</span>
         <button className="bs-field" onClick={() => go(at + 1)} disabled={at >= n - 1} aria-label="다음 장표">▶</button>
-        <button className="bs-field" onClick={toggleFull} title="전체 화면(F)"><Icon name="expand" size={20} /><span className="hidden sm:inline">{full ? "전체 화면 끝" : "전체 화면"}</span></button>
+        <button className="bs-field" data-no-autofull onClick={toggleFull} title="전체 화면(F)"><Icon name="expand" size={20} /><span className="hidden sm:inline">{full ? "전체 화면 끝" : "전체 화면"}</span></button>
         <button className="bs-field hidden lg:inline-flex" onClick={() => window.print()} title="장표마다 가로 A4 한 쪽, 인쇄 창에서 「PDF로 저장」">PDF 저장</button>
       </div>
       <div

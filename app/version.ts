@@ -1,2 +1,2 @@
-export const APP_VERSION = "0.3.26";
-export const APP_NEWS = "홈 현장 카드에 '고치기' 버튼 추가: 지금 일정의 시간·부스·이름을 그 자리에서 고쳐요";
+export const APP_VERSION = "0.3.27";
+export const APP_NEWS = "태블릿·스마트폰에서 기본 전체화면으로 실행 (설정 → 화면에서 끌 수 있어요)";
