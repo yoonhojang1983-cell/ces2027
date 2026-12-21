@@ -540,7 +540,7 @@ function Deck({ slides, at, go, onClose, bar, paused }: { slides: Slide[]; at: n
   const root = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.4);
-  const [full, setFull] = useState(false);
+  const [full, setFull] = useState(() => !!document.fullscreenElement) // the app may already be full screen (phones, tablets);
   const n = slides.length;
   useEffect(() => {
     const el = stage.current;
