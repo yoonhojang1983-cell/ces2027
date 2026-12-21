@@ -72,7 +72,7 @@ export function Install({ onOpen }: { onOpen: () => void }) {
             <div className="flex w-full flex-col gap-3">
               {already && <p className="m-0 rounded-2xl bg-white/10 p-4">이미 설치했어요. 아이콘으로 열거나 아래 [바로 열기]를 눌러 주세요.</p>}
               {ready ? (
-                <Button big onClick={install} className="w-full !bg-amber !text-ink">
+                <Button big tone="ember" onClick={install} className="w-full">
                   아이콘 설치하기
                 </Button>
               ) : (
@@ -89,7 +89,7 @@ export function Install({ onOpen }: { onOpen: () => void }) {
           )
         )}
         {!done && (
-          <Button tone="secondary" onClick={onOpen} className="w-full !border-white/70 !bg-transparent !text-white">
+          <Button tone="ghost" onClick={onOpen} className="w-full">
             {already ? "바로 열기" : "설치 없이 바로 열기"}
           </Button>
         )}
