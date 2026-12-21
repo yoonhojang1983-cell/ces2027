@@ -1,2 +1,2 @@
-export const APP_VERSION = "0.3.14";
-export const APP_NEWS = "설치 화면 단추 글자가 보이지 않던 문제 수정";
+export const APP_VERSION = "0.3.15";
+export const APP_NEWS = "평면도 좌우 배치(태블릿 가로), 지도가 화면 밖으로 밀리지 않게 개선";

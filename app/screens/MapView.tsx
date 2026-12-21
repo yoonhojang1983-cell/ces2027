@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as RPE } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent as RPE } from "react";
 import { Button, LinkButton, Pill, Section } from "../components/ui";
 import { boothPlanUrl, CesLinks } from "../components/CesLinks";
 import { ago, sendShareOff, shareStatusText } from "../lib/location";
@@ -18,6 +18,18 @@ type View = { x: number; y: number; w: number; h: number };
 
 const ROAD_W: Record<number, number> = { 1: 14, 2: 9, 3: 6, 4: 4 };
 
+// The hall itself (not its padded frame) stays under the middle of the screen, so a drag or a zoom can
+// never push the plan out of view. Zoomed out past the hall on an axis, the hall is centred on that axis.
+function keepIn(v: View, a: View): View {
+  const mid = (lo: number, size: number, vlo: number, vsize: number) =>
+    vsize >= size ? lo + size / 2 : Math.min(lo + size, Math.max(lo, vlo + vsize / 2));
+  const cx = mid(a.x, a.w, v.x, v.w);
+  const cy = mid(a.y, a.h, v.y, v.h);
+  return { ...v, x: cx - v.w / 2, y: cy - v.h / 2 };
+}
+// Tablet landscape and PC: the plan is pinned on the left and only the right column scrolls.
+const wide = () => matchMedia("(min-width: 64rem)").matches;
+
 export function MapView({ date }: { date?: string } = {}) {
   const { seed, base, me, news, settings, setSettings, memberName } = useApp();
   const nav = useNav();
@@ -31,6 +43,9 @@ export function MapView({ date }: { date?: string } = {}) {
   const gesture = useRef<{ v: View; x: number; y: number; dist: number } | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const chips = useRef(new Map<string, HTMLButtonElement>());
+  const panelRef = useRef<HTMLElement>(null);
+  // Counts every booth the person picks (also the same one again), so the panel comes back into view each time.
+  const [pickSeq, bumpPick] = useReducer((n: number) => n + 1, 0);
   // A booth picked on the plan: any exhibitor from the official floor plan.
   const [pick, setPick] = useState<{ num: string; name: string; x: number; y: number; layer: string } | null>(null);
   const tap = useRef<{ x: number; y: number; t: number } | null>(null);
@@ -40,6 +55,10 @@ export function MapView({ date }: { date?: string } = {}) {
   useEffect(() => {
     chips.current.get(layer)?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [layer]);
+  // On a wide screen the booth panel sits in the scrolling column: bring it into view when a booth is picked.
+  useEffect(() => {
+    if (pickSeq && wide()) panelRef.current?.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [pickSeq]);
 
   const today = useMemo(() => {
     if (!seed || !me) return null;
@@ -79,40 +98,50 @@ export function MapView({ date }: { date?: string } = {}) {
     if (b && seed?.booths[b]) {
       setLayer(seed.booths[b][2]);
       setFocus(b);
+      setPick(null); // the plan and the panel show the same booth
     } else if (nav.mapFocus?.hall) setLayer(nav.mapFocus.hall);
   }, [nav.mapFocus, seed]);
 
-  const frame = useMemo<View | null>(() => {
+  // The hall (or city) box, and the frame that shows it whole with a margin.
+  const area = useMemo<View | null>(() => {
     if (!base) return null;
-    let bb: [number, number, number, number] | undefined;
-    if (layer === "city") {
-      bb = [-900, -900, 3300, 3600];
-    } else bb = base.halls[layer]?.bbox;
-    if (!bb) return null;
-    const pad = Math.max(bb[2] - bb[0], bb[3] - bb[1]) * 0.06;
-    return { x: bb[0] - pad, y: bb[1] - pad, w: bb[2] - bb[0] + pad * 2, h: bb[3] - bb[1] + pad * 2 };
+    const bb = layer === "city" ? [-900, -900, 3300, 3600] : base.halls[layer]?.bbox;
+    return bb ? { x: bb[0], y: bb[1], w: bb[2] - bb[0], h: bb[3] - bb[1] } : null;
   }, [base, layer]);
+  const frame = useMemo<View | null>(() => {
+    if (!area) return null;
+    const pad = Math.max(area.w, area.h) * 0.06;
+    return { x: area.x - pad, y: area.y - pad, w: area.w + pad * 2, h: area.h + pad * 2 };
+  }, [area]);
 
+  // A new hall opens whole, or on the booth asked for; clearing a booth later keeps the view where it is.
+  const shownFrame = useRef<View | null>(null);
   useEffect(() => {
-    if (!frame) return;
-    if (focus && seed?.booths[focus] && seed.booths[focus][2] === layer) {
-      const [x, y] = seed.booths[focus];
+    if (!frame || !area) return;
+    const fresh = shownFrame.current !== frame;
+    shownFrame.current = frame;
+    const at = focus && seed?.booths[focus] && seed.booths[focus][2] === layer ? seed.booths[focus] : fresh && pick && pick.layer === layer ? [pick.x, pick.y] : null;
+    if (at) {
       const w = frame.w / 2.2;
       const h = frame.h / 2.2;
-      setView({ x: x - w / 2, y: y - h / 2, w, h });
-    } else setView(frame);
-  }, [frame, focus, layer, seed]);
+      setView(keepIn({ x: at[0] - w / 2, y: at[1] - h / 2, w, h }, area));
+    } else if (fresh) setView(frame);
+    // pick is read only when the hall changes (a search or a list jump into another hall).
+  }, [frame, area, focus, layer, seed]);
 
   // The wheel zooms around the pointer and never scrolls the page (a non-passive native listener).
   const wheelFrame = useRef(frame);
   wheelFrame.current = frame;
+  const wheelArea = useRef(area);
+  wheelArea.current = area;
   useEffect(() => {
     const el = svgRef.current;
     if (!el) return;
     const onWheel = (e: WheelEvent) => {
       const f = wheelFrame.current;
+      const a = wheelArea.current;
       const r = el.getBoundingClientRect();
-      if (!f || !e.deltaY || !r.width || !r.height) return;
+      if (!f || !a || !e.deltaY || !r.width || !r.height) return;
       e.preventDefault();
       // Lines or pages (some mice and browsers) count as pixels too.
       const dy = e.deltaY * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? 300 : 1);
@@ -125,7 +154,7 @@ export function MapView({ date }: { date?: string } = {}) {
         if (!v) return v;
         const w = Math.min(f.w * 1.5, Math.max(f.w * 0.08, v.w * k));
         const q = w / v.w;
-        return { x: p.x - (p.x - v.x) * q, y: p.y - (p.y - v.y) * q, w, h: v.h * q };
+        return keepIn({ x: p.x - (p.x - v.x) * q, y: p.y - (p.y - v.y) * q, w, h: v.h * q }, a);
       });
     };
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -133,13 +162,13 @@ export function MapView({ date }: { date?: string } = {}) {
     // The listener goes on when the plan's svg is drawn (it is not drawn while anything is missing).
   }, [!!(base && view && frame)]);
 
-  if (!base || !view || !frame) return <Section title="지도">지도를 여는 중이에요…</Section>;
+  if (!base || !view || !frame || !area) return <Section title="지도">지도를 여는 중이에요…</Section>;
 
   // Zoom keeps the centre; between 8 % and 150 % of the whole layer.
   const scaled = (v: View, k: number, fx = 0.5, fy = 0.5): View => {
     const w = Math.min(frame.w * 1.5, Math.max(frame.w * 0.08, v.w * k));
     const r = w / v.w;
-    return { x: v.x + v.w * (1 - r) * fx, y: v.y + v.h * (1 - r) * fy, w, h: v.h * r };
+    return keepIn({ x: v.x + v.w * (1 - r) * fx, y: v.y + v.h * (1 - r) * fy, w, h: v.h * r }, area);
   };
   const zoom = (k: number) => setView((v) => v && scaled(v, k));
   const startGesture = (v: View) => {
@@ -170,7 +199,11 @@ export function MapView({ date }: { date?: string } = {}) {
       if (dist > 0) setView(scaled(g.v, g.dist / dist));
       return;
     }
-    setView({ ...g.v, x: g.v.x - (e.clientX - g.x) * k, y: g.v.y - (e.clientY - g.y) * k });
+    const want = { ...g.v, x: g.v.x - (e.clientX - g.x) * k, y: g.v.y - (e.clientY - g.y) * k };
+    const got = keepIn(want, area);
+    // At the edge, start the drag again from here, so moving back answers at once.
+    if (got.x !== want.x || got.y !== want.y) gesture.current = { ...g, v: got, x: e.clientX, y: e.clientY };
+    setView(got);
   };
   const up = (e: RPE<SVGSVGElement>, cancelled = false) => {
     const t = tap.current;
@@ -200,6 +233,7 @@ export function MapView({ date }: { date?: string } = {}) {
     if (!best || bd > Math.max(4, k * 18)) return setPick(null);
     haptic("tap");
     setPick({ num: best[0], name: best[1], x: best[2], y: best[3], layer });
+    bumpPick();
   }
 
   async function markVisited(p: { num: string; name: string; layer: string }, visit: boolean) {
@@ -244,14 +278,18 @@ export function MapView({ date }: { date?: string } = {}) {
     if (seed?.booths[b]) {
       setLayer(seed.booths[b][2]);
       setFocus(b);
+      setPick(null);
       setMsg("");
+      bumpPick();
       return;
     }
     const hit = seed && Object.entries(seed.booths).find(([, v]) => v[5]?.toLowerCase().includes(b.toLowerCase()));
     if (b && hit) {
       setLayer(hit[1][2]);
       setFocus(hit[0]);
+      setPick(null);
       setMsg("");
+      bumpPick();
       return;
     }
     // Any exhibitor on the official floor plan, by booth number or name.
@@ -262,9 +300,13 @@ export function MapView({ date }: { date?: string } = {}) {
         setLayer(lk);
         setFocus(undefined);
         setPick({ num: d[0], name: d[1], x: d[2], y: d[3], layer: lk });
-        const w = (base!.halls[lk].bbox[2] - base!.halls[lk].bbox[0]) / 4;
-        setView({ x: d[2] - w / 2, y: d[3] - w / 2, w, h: w });
+        // Same hall: zoom here. Another hall: the frame effect zooms to this pick when the hall opens.
+        if (lk === layer && area) {
+          const w = area.w / 4;
+          setView(keepIn({ x: d[2] - w / 2, y: d[3] - w / 2, w, h: w }, area));
+        }
         setMsg("");
+        bumpPick();
         return;
       }
     }
@@ -282,8 +324,10 @@ export function MapView({ date }: { date?: string } = {}) {
   const startShare = (mode: "24h" | "day") => setSettings({ share: true, shareMode: mode, sharePaused: false, shareSince: Date.now() });
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex gap-2 overflow-x-auto pb-1">
+    <div className="flex flex-col gap-3 lg:grid lg:grid-cols-[minmax(0,1.35fr)_minmax(22rem,1fr)] lg:items-start lg:gap-6">
+      {/* Held under the header and day bar (60 + 76 + 16): only the right column scrolls. */}
+      <div className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-[calc(152px+env(safe-area-inset-top))]">
+      <div className="scroll-x flex gap-2 overflow-x-auto pb-1">
         {[["city", "도시"], ...Object.entries(base.halls).map(([k, h]) => [k, h.name])].map(([k, label]) => (
           <button
             key={k}
@@ -306,7 +350,7 @@ export function MapView({ date }: { date?: string } = {}) {
         <svg
           ref={svgRef}
           viewBox={`${view.x} ${view.y} ${view.w} ${view.h}`}
-          className="block h-[58dvh] w-full touch-none select-none"
+          className="block h-[46dvh] min-h-[280px] w-full touch-none select-none lg:h-[calc(100dvh-312px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:min-h-[260px]"
           onPointerDown={down}
           onPointerMove={move}
           onPointerUp={up}
@@ -521,7 +565,9 @@ export function MapView({ date }: { date?: string } = {}) {
         </div>
         <p className="absolute bottom-1 left-2 m-0 text-[0.7rem] text-muted">© OpenStreetMap contributors (ODbL) · CES 평면도</p>
       </div>
+      </div>
 
+      <div className="flex min-w-0 flex-col gap-3">
       <div className="flex gap-2">
         <input
           aria-label="부스 번호 또는 기업 이름으로 찾기"
@@ -552,7 +598,7 @@ export function MapView({ date }: { date?: string } = {}) {
         const pt = pick ?? (focusBooth ? { x: focusBooth[0], y: focusBooth[1] } : null);
         const ll = pt && base ? toLatLng(base, pt.x, pt.y) : focusLL;
         return (
-          <section aria-label={`부스 ${num}`} className="rounded-[22px] bg-white p-4 card-edge">
+          <section ref={panelRef} aria-label={`부스 ${num}`} className="scroll-mt-[calc(152px+env(safe-area-inset-top))] scroll-mb-28 rounded-[22px] bg-white p-4 card-edge">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="num m-0 text-[0.9rem] font-semibold text-muted">부스 {num}</p>
@@ -622,7 +668,8 @@ export function MapView({ date }: { date?: string } = {}) {
               setFocus(b);
               const v0 = seed!.booths[b];
               if (v0) setPick({ num: b, name, x: v0[0], y: v0[1], layer: at });
-              svgRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+              bumpPick();
+              if (!wide()) svgRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
               return;
             }
             const fr = base.halls[at]?.bbox;
@@ -637,8 +684,9 @@ export function MapView({ date }: { date?: string } = {}) {
             const fh = fr ? fr[3] - fr[1] : frame.h;
             const w = Math.max(fw, fh) / 3.2;
             const h = (w * frame.h) / frame.w;
-            setView({ x: x - w / 2, y: y - h / 2, w, h });
-            svgRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+            setView(keepIn({ x: x - w / 2, y: y - h / 2, w, h }, area));
+            bumpPick();
+            if (!wide()) svgRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
           };
           const hallName = (k: string) => base.halls[k]?.name ?? k;
           return (
@@ -788,6 +836,7 @@ export function MapView({ date }: { date?: string } = {}) {
           </div>
         )}
       </Section>
+      </div>
     </div>
   );
 }
