@@ -208,9 +208,19 @@ export function EditItem({ id, date, visit, arrive, onClose }: { id?: string; da
             onKeyDown={(e) => e.key === "Escape" && setSug(false)}
             onFocus={(e) => {
               setSug(true);
-              // The on-screen keyboard takes the lower half: bring the box (and the list under it) to the top.
+              // The on-screen keyboard takes the lower half: once it is up, bring the box (and the list
+              // under it) to the top of what is left.
               const box = e.currentTarget.parentElement;
-              setTimeout(() => box?.scrollIntoView({ block: "start", behavior: "smooth" }), 350);
+              const vv = window.visualViewport;
+              let done = false;
+              const go = () => {
+                if (done) return;
+                done = true;
+                vv?.removeEventListener("resize", go);
+                box?.scrollIntoView({ block: "start", behavior: "smooth" });
+              };
+              vv?.addEventListener("resize", go);
+              setTimeout(go, 700);
             }}
             className={field}
             placeholder={isVisit ? "예: 영문 기업명 앞 글자, 부스 번호 5자리" : "예: 기업명, 부스 번호, 점심, 재방문"}
