@@ -197,5 +197,17 @@ export interface Leg {
   mode: "walk" | "shuttle";
   d: string; // SVG path in map metres, "M x,y L x,y ..."
   m: number; // metres
-  s: number; // seconds (walking pace, or driving without traffic)
+  s: number; // seconds (walking pace, or driving without traffic); for a shuttle leg, the ride alone
+  // A shuttle leg is walk + ride + walk: points [0..cut[0]] walk to the boarding point, [cut[0]..cut[1]]
+  // ride, [cut[1]..] walk on from the drop-off point. m and s above are the ride.
+  cut?: [number, number];
+  line?: string; // "Route 3", "Tech Express"
+  board?: LegStop;
+  alight?: LegStop;
+}
+
+export interface LegStop {
+  name: string; // where to get on or off, e.g. "West Hall 셔틀 승차장"
+  m: number; // the walk between the building and this stop
+  s: number;
 }

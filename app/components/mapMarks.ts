@@ -4,7 +4,7 @@ import { buildingCenter } from "../lib/plan";
 import type { XY } from "../lib/geo";
 import type { MapBase } from "../lib/types";
 
-export type MarkKind = "hotel" | "expo" | "resort" | "sight" | "arena" | "shop";
+export type MarkKind = "hotel" | "expo" | "resort" | "sight" | "arena" | "shop" | "bus";
 
 /** 24-unit stroke glyphs drawn inside the label's round badge. */
 export const GLYPH: Record<MarkKind, string> = {
@@ -14,6 +14,7 @@ export const GLYPH: Record<MarkKind, string> = {
   sight: "M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z",
   arena: "M3 10c0-2.8 4-5 9-5s9 2.2 9 5-4 5-9 5-9-2.2-9-5zM3 10v4c0 2.8 4 5 9 5s9-2.2 9-5v-4",
   shop: "M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2",
+  bus: "M6 17V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v11M6 17h12M6 12h12M8 20v-3M16 20v-3M9 14.5h.01M15 14.5h.01",
 };
 
 /** Well-known places that help a newcomer find their way. Tier 1 shows at every zoom, 2 and 3 only closer in.
@@ -108,7 +109,7 @@ export interface Placed { x: number; y: number; w: number; h: number; side: "r" 
  * and takes the first spot that covers nothing placed before it. `must` labels always show
  * (on the least crowded side); the others drop out when there is no room.
  */
-export function placeLabels(items: { xy: XY; w: number; h: number; gap: number; must?: boolean; center?: boolean }[], blocked: Rect[], bounds?: Rect): (Placed | null)[] {
+export function placeLabels(items: { xy: XY; w: number; h: number; gap: number; must?: boolean; center?: boolean; far?: boolean }[], blocked: Rect[], bounds?: Rect): (Placed | null)[] {
   const taken = [...blocked];
   // A spot that runs off the map counts as taken (a name cut at the edge cannot be read).
   const inside = (t: Rect) => !bounds || (t.x >= bounds.x && t.y >= bounds.y && t.x + t.w <= bounds.x + bounds.w && t.y + t.h <= bounds.y + bounds.h);
@@ -119,6 +120,16 @@ export function placeLabels(items: { xy: XY; w: number; h: number; gap: number; 
       { x: x - it.gap - it.w, y: y - it.h / 2, w: it.w, h: it.h, side: "l" },
       { x: x - it.w / 2, y: y - it.gap - it.h, w: it.w, h: it.h, side: "t" },
       { x: x - it.w / 2, y: y + it.gap, w: it.w, h: it.h, side: "b" },
+      // Small marks in a busy spot (shuttle stops) may sit a little further off, at the corners too.
+      ...(it.far
+        ? ([[1, 1], [-1, 1], [1, -1], [-1, -1], [0, 2.4], [0, -2.4], [2.4, 0], [-2.4, 0]] as const).map(([dx, dy]) => ({
+            x: dx > 0 ? x + it.gap * Math.abs(dx) : dx < 0 ? x - it.gap * Math.abs(dx) - it.w : x - it.w / 2,
+            y: dy > 0 ? y + it.gap * Math.abs(dy) : dy < 0 ? y - it.gap * Math.abs(dy) - it.h : y - it.h / 2,
+            w: it.w,
+            h: it.h,
+            side: (dx > 0 ? "r" : dx < 0 ? "l" : dy < 0 ? "t" : "b") as Placed["side"],
+          }))
+        : []),
     ];
     let pick = tries.find((t) => inside(t) && !taken.some((b) => hit(t, b)));
     if (!pick && it.must) pick = tries.map((t) => ({ t, n: taken.filter((b) => hit(t, b)).length + (inside(t) ? 0 : 100) })).sort((a, b) => a.n - b.n)[0].t;

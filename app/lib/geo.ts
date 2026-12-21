@@ -76,11 +76,29 @@ export function legOf(seed: Seed | null | undefined, a: string, b: string): Road
   if (!L || a === b) return undefined;
   const fw = L[`${a}>${b}`];
   const bw = fw ? undefined : L[`${b}>${a}`];
-  const leg = fw ?? bw;
+  let leg = fw ?? bw;
   if (!leg) return undefined;
   let pts = (leg.d.match(/-?\d+(\.\d+)?,-?\d+(\.\d+)?/g) ?? []).map((p) => p.split(",").map(Number) as XY);
-  if (bw) pts = pts.reverse();
-  return { ...leg, pts, d: "M" + pts.map((p) => p.join(",")).join("L") };
+  // A ride's place in the path is used only when it fits the path; otherwise the leg is drawn whole.
+  const c = leg.cut;
+  const okCut = !!c && Number.isInteger(c[0]) && Number.isInteger(c[1]) && c[0] >= 0 && c[0] < c[1] && c[1] < pts.length;
+  if (!okCut) leg = { ...leg, cut: undefined };
+  if (!bw) return { ...leg, pts, d: "M" + pts.map((p) => p.join(",")).join("L") };
+  // The other way round: the path, the ride's place in it and the two stops all turn around.
+  pts = pts.reverse();
+  const n = pts.length - 1;
+  const cut: [number, number] | undefined = leg.cut ? [n - leg.cut[1], n - leg.cut[0]] : undefined;
+  return { ...leg, pts, cut, board: leg.alight, alight: leg.board, d: "M" + pts.map((p) => p.join(",")).join("L") };
+}
+
+/** How a shuttle leg is made, in words: where to get on (and the walk there, the line), where to get off. */
+export function legSteps(leg: Leg | undefined): { board: string; alight: string } | undefined {
+  if (!leg || leg.mode !== "shuttle" || !leg.board || !leg.alight) return undefined;
+  const min = (s: number) => Math.max(1, Math.round(s / 60));
+  return {
+    board: `${leg.board.name}${leg.board.s >= 60 ? ` · 도보 ${min(leg.board.s)}분` : ""}${leg.line ? ` · ${leg.line}` : ""}`,
+    alight: `${leg.alight.name}${leg.alight.s >= 60 ? ` · 하차 후 도보 ${min(leg.alight.s)}분` : ""}`,
+  };
 }
 
 /** "도보 7분" or "셔틀 4.0km": what a leg costs, for labels. */

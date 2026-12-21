@@ -6,7 +6,8 @@ import { Icon } from "../components/Icon";
 import { CaptureRow } from "../components/CaptureRow";
 import { toast } from "../components/ui";
 import { art, stopIndexFor, useClock, VENUE_ART, venueLogo } from "../lib/day";
-import { legOf, legText, placeStops } from "../lib/geo";
+import { legOf, legSteps, legText, placeStops } from "../lib/geo";
+import { toLatLng } from "../lib/plan";
 import { useNav, type PlanView } from "../lib/nav";
 import { boothOf, boothOrder, companyForItem, daySchedule, endOf, focusDate, tripDates } from "../lib/plan";
 import { dayStops, googleDayUrl, googleGoUrl, stopInfo, stopOfText, textOf, walking, type Stop, type StopKey } from "../lib/route";
@@ -255,11 +256,13 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
   const order = useMemo(() => new Map(seed ? boothOrder(seed, items).map((o) => [o.item.id, o.n]) : []), [seed, items]);
   const { checks, check, undo } = useChecks();
   const arrival = useTeamArrival(checks);
-  const { memberName, me } = useApp();
+  const { memberName, me, base } = useApp();
   return (
     <ol className="gut m-0 flex list-none flex-col gap-3 pt-4 lg:px-0">
       {groups.map((g, gi) => {
-        const prev = groups[gi - 1];
+        // The way from the previous building; the first group of the day starts from the hotel.
+        const from = groups[gi - 1]?.stop ?? (gi === 0 && stops[0]?.key === "hotel" && g.stop.key !== "hotel" ? stops[0] : undefined);
+        const prev = from ? { stop: from } : undefined;
         const walk = prev ? walking(prev.stop.key, g.stop.key) : false;
         const leg = prev ? legOf(seed, prev.stop.key, g.stop.key) : undefined;
         const first = g.items[0];
@@ -267,16 +270,40 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
         return (
           <li key={`${g.stop.key}${gi}`}>
             {prev && (
+              <>
               <div className="flex items-center justify-between gap-2 px-2 pb-2 text-[0.9rem] text-muted">
-                <span className="flex items-center gap-2">
-                  <span className="inline-block h-5 w-px bg-line" />
-                  <b className={walk ? "text-[#1f6fa8]" : "text-[#c94d00]"}>{legText(leg, walk)}</b>
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="inline-block h-5 w-px shrink-0 bg-line" />
+                  <b className={`shrink-0 whitespace-nowrap ${walk ? "text-[#1f6fa8]" : "text-[#c94d00]"}`}>{legText(leg, walk)}</b>
                   {leg && leg.mode === "shuttle" && <span>· 도로 사정에 따라 20분 넘게 걸리기도 해요</span>}
                 </span>
-                <a href={googleGoUrl(g.stop, walk)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[2.75rem] items-center gap-1 rounded-xl px-3 font-bold text-navy no-underline">
+                <a href={googleGoUrl(g.stop, walk)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[2.75rem] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-3 font-bold text-navy no-underline">
                   <Icon name="pin" size={18} /> 길찾기
                 </a>
               </div>
+              {/* Where to walk for the shuttle, and where it lets you off. */}
+              {(() => {
+                const st = legSteps(leg);
+                if (!st || !leg?.cut) return null;
+                // Walking directions to the boarding point itself (the button above goes to the building).
+                const at = base ? toLatLng(base, ...leg.pts[leg.cut[0]]) : undefined;
+                const go = at ? `https://www.google.com/maps/dir/?api=1&destination=${at[0].toFixed(6)},${at[1].toFixed(6)}&travelmode=walking` : "";
+                return (
+                  <ol className="m-0 mb-3 ml-4 list-none border-l border-dashed border-[#c94d00]/40 py-0.5 pl-4 text-[0.92rem] leading-snug">
+                    <li className="flex flex-wrap items-center gap-x-2 py-1">
+                      <span><b className="text-ink">승차</b> <span className="text-muted">{st.board}</span></span>
+                      {go && (
+                        <a href={go} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[2.75rem] items-center gap-1 whitespace-nowrap rounded-xl px-2 font-bold text-navy no-underline">
+                          <Icon name="pin" size={16} /> 승차장 길찾기
+                        </a>
+                      )}
+                    </li>
+                    <li className="py-1"><b className="text-ink">하차</b> <span className="text-muted">{st.alight}</span></li>
+                    <li className="py-1 text-[0.85rem] text-muted">승차장 위치는 공식 교통 안내를 바탕으로 표시했어요. 현장 표지판도 함께 확인해 주세요.</li>
+                  </ol>
+                );
+              })()}
+              </>
             )}
             <section className="overflow-hidden rounded-[22px] bg-white card-edge">
               <header className="flex items-center gap-3 border-b border-line px-4 py-3">

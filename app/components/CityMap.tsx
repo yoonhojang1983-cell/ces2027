@@ -79,7 +79,11 @@ export function CityMap({
         const twin = stops.slice(1).some((t, j) => j !== i && stops[j].key === s.key && t.key === a.key);
         // Without a street path, both directions of a pair follow one curve (else they bend apart).
         const line = road?.pts.length ? road.pts : twin && a.key > s.key ? legPoints([], s.xy, a.xy).reverse() : legPoints([], a.xy, s.xy);
-        return { d: road?.d ?? legPath(a.xy, s.xy), mid: road ? midOf(road.pts) : line[Math.floor(line.length / 2)], walk: road ? road.mode === "walk" : walk, text: legText(road, walk), pts: road?.pts ?? [], line, twin };
+        // A shuttle leg also shows the walks to and from the boarding points, and the points themselves.
+        const cut = road?.cut && road.cut[1] < line.length ? road.cut : undefined;
+        const ride = cut ? line.slice(cut[0], cut[1] + 1) : undefined;
+        const stopsOn = cut && road ? [{ xy: line[cut[0]], name: road.board?.name ?? "셔틀 승차" }, { xy: line[cut[1]], name: road.alight?.name ?? "셔틀 하차" }] : [];
+        return { d: road?.d ?? legPath(a.xy, s.xy), mid: ride ? midOf(ride) : road ? midOf(road.pts) : line[Math.floor(line.length / 2)], walk: road ? road.mode === "walk" : walk, text: legText(road, walk), pts: road?.pts ?? [], line, twin, cut, stopsOn };
       }),
     [seed, stops],
   );
@@ -300,9 +304,11 @@ export function CityMap({
       // The return lane of a pair puts its arrows half a step later, so the lanes' arrows never sit side by side.
       const later = l.twin && legs.findIndex((x, j) => x.twin && stops[j].key === stops[i + 1].key && stops[j + 1].key === stops[i].key) < i;
       // Where two different legs share a street, an arrow that would sit on another leg's arrow is left out.
-      const arrows = i + 1 <= doneIdx ? [] : arrowsAlong(line, uKey * 16, uKey * 5, { xy: l.mid, r: uKey * 6.5 }, later ? uKey * 8 : 0).filter((a) => !placed.some((p) => Math.hypot(p[0] - a.xy[0], p[1] - a.xy[1]) < uKey * 3));
+      // On a shuttle leg the arrows run along the ride only (the walks are dotted).
+      const run = l.cut ? line.slice(l.cut[0], l.cut[1] + 1) : line;
+      const arrows = i + 1 <= doneIdx ? [] : arrowsAlong(run, uKey * 16, uKey * 5, { xy: l.mid, r: uKey * 6.5 }, later ? uKey * 8 : 0).filter((a) => !placed.some((p) => Math.hypot(p[0] - a.xy[0], p[1] - a.xy[1]) < uKey * 3));
       placed.push(...arrows.map((a) => a.xy));
-      return { d: l.twin ? pathOf(line) : l.d, arrows };
+      return { d: l.twin ? pathOf(line) : l.d, line, arrows };
     });
   }, [legs, stops, uKey, doneIdx]);
 
@@ -325,12 +331,21 @@ export function CityMap({
   const MARK_FS = u * (small ? 2.5 : 2.1);
   const HALL_FS = u * (small ? 2.4 : 2);
   const ROAD_FS = u * (small ? 2.3 : 1.9);
-  type Cand = { type: "stop" | "hall" | "mark"; text: string; icon?: MarkKind; xy: XY; w: number; h: number; gap: number; must?: boolean; center?: boolean; i?: number };
+  type Cand = { type: "stop" | "hall" | "mark"; text: string; icon?: MarkKind; xy: XY; w: number; h: number; gap: number; must?: boolean; center?: boolean; far?: boolean; i?: number };
   const cands: Cand[] = [];
   stops.forEach((s, i) => {
     if (!shown[i]) return;
     const text = s.key === "hotel" ? "숙소" : s.name;
     cands.push({ type: "stop", i, text, icon: s.key === "hotel" ? "hotel" : "expo", xy: s.xy, w: textWidth(text, STOP_FS) + STOP_FS * 2.7, h: STOP_FS * 1.9, gap: stopR(i) + u * 0.8, must: true });
+  });
+  // Each boarding point once (a stop used twice in a day shows one sign), the legs still ahead first.
+  const signs: { b: { xy: XY; name: string }; i: number }[] = [];
+  for (const i of legs.map((_, i) => i).sort((a, b) => Number(a + 1 <= doneIdx) - Number(b + 1 <= doneIdx) || a - b))
+    for (const b of legs[i].stopsOn) if (!signs.some((s) => near(s.b.xy, b.xy, 30))) signs.push({ b, i });
+  signs.forEach(({ b, i }) => {
+    if ((i + 1 <= doneIdx && !interactive) || !inView(b.xy)) return;
+    // Named where there is room (zoom in to see them all); the signs themselves always show.
+    cands.push({ type: "mark", text: b.name, icon: "bus", xy: b.xy, w: textWidth(b.name, MARK_FS) + MARK_FS * 2.7, h: MARK_FS * 1.9, gap: u * 1.8, far: true });
   });
   if (view.w < 2600)
     for (const h of marks.halls) {
@@ -343,6 +358,8 @@ export function CityMap({
   const placed = placeLabels(cands, [
     ...stops.flatMap((s, i) => (shown[i] ? [{ x: s.xy[0] - stopR(i), y: s.xy[1] - stopR(i), w: stopR(i) * 2, h: stopR(i) * 2 }] : [])),
     ...legBox.filter((b) => b.on),
+    // The bus signs stay visible under the names.
+    ...signs.map(({ b }) => ({ x: b.xy[0] - u * 1.6, y: b.xy[1] - u * 1.6, w: u * 3.2, h: u * 3.2 })),
     ...mates.map((m) => ({ x: m.xy[0] - u * 2.9, y: m.xy[1] - u * 2.9, w: u * 5.8, h: u * 5.8 })),
     // The zoom buttons in the top right corner (72 px wide).
     ...(interactive ? [((k) => ({ x: view.x + view.w - 76 * k, y: view.y, w: 76 * k, h: (onExpand ? 236 : 172) * k }))(view.w / Math.max(1, size.w))] : []),
@@ -432,11 +449,18 @@ export function CityMap({
         {legs.map((l, i) => {
           const past = i + 1 <= doneIdx;
           const dots = l.walk ? `0 ${u * 1.25}` : undefined;
+          // Shuttle legs: the ride is the ribbon; the walks to and from the boarding points are dotted.
+          const ln = lanes[i].line;
+          const ride = l.cut ? pathOf(ln.slice(l.cut[0], l.cut[1] + 1)) : lanes[i].d;
+          const walks = l.cut ? [ln.slice(0, l.cut[0] + 1), ln.slice(l.cut[1])].filter((w) => w.length > 1).map(pathOf) : [];
           return (
             <g key={`leg${i}`}>
-              {!past && <path d={lanes[i].d} fill="none" stroke={`url(#ribbon${uid})`} strokeWidth={u * 1.6} strokeLinecap="round" strokeLinejoin="round" opacity={0.5} filter={`url(#glow${uid})`} />}
+              {walks.map((w, k) => (
+                <path key={k} d={w} fill="none" stroke={past ? "#3c5f8f" : "#7fd3f6"} strokeWidth={u * 0.95} strokeLinecap="round" strokeDasharray={`0 ${u * 1.25}`} />
+              ))}
+              {!past && <path d={ride} fill="none" stroke={`url(#ribbon${uid})`} strokeWidth={u * 1.6} strokeLinecap="round" strokeLinejoin="round" opacity={0.5} filter={`url(#glow${uid})`} />}
               <path
-                d={lanes[i].d}
+                d={ride}
                 fill="none"
                 stroke={past ? "#3c5f8f" : `url(#ribbon${uid})`}
                 strokeWidth={u * (l.walk ? 0.95 : past ? 0.45 : 0.7)}
@@ -457,6 +481,18 @@ export function CityMap({
             </g>
           );
         })}
+
+        {/* Where to get on and off the shuttle: a small bus sign at each boarding point. */}
+        {signs.map(({ b, i }, k) => {
+            const r = u * 1.35;
+            const past = i + 1 <= doneIdx;
+            return (
+              <g key={`bs${k}`} opacity={past ? 0.55 : 1}>
+                <rect x={b.xy[0] - r} y={b.xy[1] - r} width={r * 2} height={r * 2} rx={r * 0.45} fill="#ffb547" stroke="#0a1e3c" strokeWidth={u * 0.3} />
+                <path d={GLYPH.bus} transform={`translate(${b.xy[0] - r * 0.8} ${b.xy[1] - r * 0.8}) scale(${(r * 1.6) / 24})`} fill="none" stroke="#0a1e3c" strokeWidth={2.4} strokeLinecap="round" strokeLinejoin="round" />
+              </g>
+            );
+          })}
 
         {stops.map((s, i) => {
           const isNext = nextAt(i);
@@ -497,6 +533,17 @@ export function CityMap({
         {placed.map((p, k) => {
           const c = cands[k];
           if (!p || c.type !== "mark") return null;
+          // A shuttle stop's name is tied to its bus sign by a thin line (it may sit a little away).
+          if (c.icon === "bus") {
+            const lx = Math.max(p.x, Math.min(c.xy[0], p.x + p.w));
+            const ly = Math.max(p.y, Math.min(c.xy[1], p.y + p.h));
+            return (
+              <g key={`mk${k}`}>
+                <line x1={c.xy[0]} y1={c.xy[1]} x2={lx} y2={ly} stroke="#ffb547" strokeWidth={u * 0.22} strokeOpacity={0.8} />
+                {pillLabel(c, p, k)}
+              </g>
+            );
+          }
           return (
             <g key={`mk${k}`}>
               <circle cx={c.xy[0]} cy={c.xy[1]} r={u * 0.75} fill="#7fd3f6" stroke="#0a1e3c" strokeWidth={u * 0.3} />
