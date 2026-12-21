@@ -183,7 +183,7 @@ function RescoreSheet({ team, company, booth, date, saved, current, draft, readO
   }
   const diff = total !== undefined && preTotal ? total - preTotal : undefined;
   const who = (e: EvalRow) => `${memberName(e.by).split(" ")[0]} · ${e.date === date ? "" : `${e.date} `}${hhmm(lvNow(e.at).minutes)}`;
-  const status = draft ? "보내지 못했어요. 그사이 다른 점수가 저장됐을 수 있어요. 확인 후 다시 저장해 주세요." : saved ? `${who(saved)} 저장${saved.pending ? " · 보내는 중" : ""}${saved.date !== date ? " · 이전 점수" : ""}` : "저장 전";
+  const status = draft ? "보내지 못했어요. 그사이 다른 점수가 저장됐을 수 있어요. 확인 후 다시 저장해 주세요." : saved ? `${who(saved)} 저장${saved.pending ? " · 보내는 중" : ""}${saved.date !== date ? " · 이전 점수" : ""}` : readOnly ? "아직 입력 전" : "저장 전";
   const left = shownF.filter((x) => x === undefined).length;
 
   return (
@@ -197,7 +197,7 @@ function RescoreSheet({ team, company, booth, date, saved, current, draft, readO
             <p className="num m-0 text-[0.9rem] font-semibold text-sky">
               현장 재평가 · {date} · {team}조 합의
             </p>
-            <h2 className="m-0 mt-1 truncate text-[1.95rem] font-bold leading-tight tracking-[-0.02em]">{company.name}</h2>
+            <h2 className="m-0 mt-1 line-clamp-2 text-[1.85rem] font-bold leading-tight tracking-[-0.02em] [overflow-wrap:normal]">{company.name}</h2>
             <p className="num m-0 mt-1 text-[0.92rem] text-white/60">
               {booth ? `부스 ${booth}` : "부스 미정"}
               {preTotal ? ` · 사전 ${preTotal}점 ${company.grade ?? ""}` : ""}
@@ -214,13 +214,13 @@ function RescoreSheet({ team, company, booth, date, saved, current, draft, readO
                   {diff !== undefined && <span className={`num ${diff > 0 ? "text-[#6be3a6]" : diff < 0 ? "text-amber" : "text-white/60"}`}>{diff > 0 ? `▲${diff}` : diff < 0 ? `▼${-diff}` : "±0"}</span>}
                 </>
               ) : (
-                <span className="text-white/60">{left}개 남음</span>
+                <span className="text-white/70">{readOnly ? "미입력" : `${left}개 남음`}</span>
               )}
             </p>
           </div>
         </div>
         <GradeGauge total={total} pre={preTotal} />
-        <p className={`m-0 mt-4 text-[0.88rem] ${draft || saved?.pending ? "font-semibold text-amber" : "text-white/55"}`}>{status}</p>
+        <p className={`m-0 mt-4 text-[0.88rem] ${draft || saved?.pending ? "font-semibold text-amber" : "text-white/70"}`}>{status}</p>
       </section>
 
       <div className="flex flex-col gap-4 lg:col-start-2 lg:row-span-3 lg:row-start-1">
@@ -252,7 +252,8 @@ function RescoreSheet({ team, company, booth, date, saved, current, draft, readO
                   <span>/20</span>
                 </p>
               </div>
-              <p className={`m-0 mt-0.5 text-[0.86rem] leading-snug ${undecided ? "font-semibold text-[#b0480c]" : "text-muted"}`}>{undecided ? `사전 ${half}점이에요. 현장에서 본 대로 정해 주세요(기준 ${Math.floor(half!)}점 또는 ${Math.ceil(half!)}점).` : fac.hint}</p>
+              <p className="m-0 mt-0.5 text-[0.86rem] leading-snug text-muted">{fac.hint}</p>
+              {undecided && <p className="m-0 mt-1 text-[0.86rem] font-semibold leading-snug text-[#b0480c]">사전 {half}점이에요. 현장에서 본 대로 정해 주세요(기준 {Math.floor(half!)}점 또는 {Math.ceil(half!)}점).</p>}
               <div className="relative mt-3 pb-6">
                 <div className="grid grid-cols-5 gap-1 rounded-[18px] bg-paper p-1" role="radiogroup" aria-label={`${fac.name} 점수`}>
                   {[1, 2, 3, 4, 5].map((n) => {
@@ -266,7 +267,7 @@ function RescoreSheet({ team, company, booth, date, saved, current, draft, readO
                         aria-label={`${fac.name} ${n}점`}
                         disabled={readOnly}
                         onClick={() => choose(i, n)}
-                        className={`num h-12 rounded-[14px] text-[1.2rem] font-bold transition-[background-color,color,box-shadow,transform] duration-200 active:scale-[0.96] disabled:cursor-default ${on ? "bg-navy text-white shadow-[0_10px_20px_-12px_rgba(14,47,90,0.95)]" : candidate ? "bg-white text-[#b0480c] ring-2 ring-inset ring-[#e8923f]" : "text-ink/75 hover:bg-white hover:text-ink"}`}
+                        className={`num h-12 rounded-[14px] text-[1.2rem] font-bold transition-[background-color,color,box-shadow,transform] duration-200 active:scale-[0.96] disabled:cursor-default ${on ? "bg-navy text-white shadow-[0_10px_20px_-12px_rgba(14,47,90,0.95)]" : candidate ? "bg-white text-[#b0480c] ring-2 ring-inset ring-[#c45a0c]" : "text-ink/75 hover:bg-white hover:text-ink"}`}
                       >
                         {n}
                       </button>
@@ -331,7 +332,7 @@ function RescoreSheet({ team, company, booth, date, saved, current, draft, readO
       )}
 
       {/* The save bar stays in reach while the sheet scrolls. */}
-      <div className="sticky bottom-0 -mx-4 bg-gradient-to-t from-paper from-70% to-paper/0 px-4 pb-3 pt-6 lg:col-span-2 lg:mx-0 lg:px-0">
+      <div className="sticky bottom-0 z-20 -mx-4 bg-gradient-to-t from-paper from-70% to-paper/0 px-4 pb-3 pt-6 lg:col-span-2 lg:mx-0 lg:px-0">
         {replaced && dirty && saved && (
           <div role="alert" className="mb-2 flex items-center gap-3 rounded-2xl bg-white px-4 py-3 text-[0.95rem] card-edge">
             <p className="m-0 flex-1 font-semibold text-[#b0480c]">
@@ -365,7 +366,8 @@ function RescoreSheet({ team, company, booth, date, saved, current, draft, readO
 
 /** 50–100 drawn to scale: C below 65, B 65–74, A 75–84, S 85 and up. The field total rides on it; the pre-trip total is a tick below. */
 function GradeGauge({ total, pre }: { total?: number; pre?: number }) {
-  const at = (x: number) => `${Math.min(100, Math.max(0, ((x - 50) / 50) * 100))}%`;
+  const pct = (x: number) => Math.min(100, Math.max(0, ((x - 50) / 50) * 100));
+  const at = (x: number) => `${pct(x)}%`;
   const bands = [
     { g: "C", from: 50, to: 65 },
     { g: "B", from: 65, to: 75 },
@@ -380,11 +382,11 @@ function GradeGauge({ total, pre }: { total?: number; pre?: number }) {
           <span key={b.g} className={`rounded-full transition-colors duration-300 ${now === b.g ? "bg-white" : "bg-white/18"}`} style={{ width: `${((b.to - b.from) / 50) * 100}%` }} />
         ))}
       </div>
-      {total !== undefined && <span className="absolute top-[-3px] h-[18px] w-[18px] -translate-x-1/2 rounded-full border-[3px] border-night bg-amber shadow-[0_0_0_2px_rgba(255,255,255,0.9)] transition-[left] duration-300" style={{ left: at(total) }} aria-hidden />}
+      {total !== undefined && <span className="absolute top-0 h-[18px] w-[18px] -translate-x-1/2 rounded-full border-[3px] border-night bg-amber shadow-[0_0_0_2px_rgba(255,255,255,0.9)] transition-[left] duration-300" style={{ left: `clamp(9px, ${pct(total)}%, calc(100% - 9px))` }} aria-hidden />}
       {pre !== undefined && <span className="absolute top-[15px] h-2 w-[2px] -translate-x-1/2 bg-white/60" style={{ left: at(pre) }} aria-hidden />}
       <div className="mt-3 flex text-[0.78rem]">
         {bands.map((b) => (
-          <span key={b.g} className={`num ${now === b.g ? "font-bold text-white" : "text-white/45"}`} style={{ width: `${((b.to - b.from) / 50) * 100}%` }}>
+          <span key={b.g} className={`num ${now === b.g ? "font-bold text-white" : "text-white/70"}`} style={{ width: `${((b.to - b.from) / 50) * 100}%` }}>
             {b.g} <span className="font-normal">{b.g === "S" ? "85+" : b.g === "C" ? "~64" : `${b.from}`}</span>
           </span>
         ))}
