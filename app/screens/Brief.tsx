@@ -14,7 +14,7 @@ import { setPick, usePicks } from "../lib/picks";
 import { useApp } from "../lib/store";
 import { dateKey, dateLabel, hhmm, lvNow, toMinutes } from "../lib/time";
 import type { EvalRow } from "../lib/types";
-import { toggleFullscreen, useWakeLock } from "../lib/wake";
+import { enterFullscreen, exitFullscreen, LAUNCHED_FULL, useWakeLock, wantsAutoFullscreen } from "../lib/wake";
 import { RescoreSheet } from "./Rescore";
 
 const W = 1600;
@@ -540,8 +540,11 @@ function Deck({ slides, at, go, onClose, bar, paused }: { slides: Slide[]; at: n
   const root = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0.4);
-  // The app may already be full screen (phones, tablets).
-  const [full, setFull] = useState(() => !!document.fullscreenElement);
+  // Presentation view: slides only, a tap turns the slide. Its own state, not the page's full screen: phones and
+  // tablets run full screen all the time, and the button bar (back, date, PDF) has to stay reachable there.
+  const [full, setFull] = useState(false);
+  const { settings } = useApp();
+  const keepFull = LAUNCHED_FULL || (wantsAutoFullscreen() && settings.fullscreen !== false);
   const n = slides.length;
   useEffect(() => {
     const el = stage.current;
@@ -558,13 +561,24 @@ function Deck({ slides, at, go, onClose, bar, paused }: { slides: Slide[]; at: n
     return () => ro.disconnect();
   }, []);
   useEffect(() => {
-    const on = () => setFull(!!document.fullscreenElement);
+    // Leaving the page's full screen (Esc on a PC, the edge swipe on a tablet) ends the presentation too.
+    const on = () => {
+      if (!document.fullscreenElement && !LAUNCHED_FULL) setFull(false);
+    };
     document.addEventListener("fullscreenchange", on);
     return () => document.removeEventListener("fullscreenchange", on);
   }, []);
-  // The whole page, so the large photo view and the score sheet (outside the slides) show in full screen too.
-  // Turned off here, it stays off (phones and tablets otherwise go back to full screen on the next tap).
-  const toggleFull = useCallback(() => toggleFullscreen(), []);
+  // The whole page goes full screen, so the large photo view and the score sheet (outside the slides) show there
+  // too. Ending the presentation leaves the page full screen where the app runs full screen anyway.
+  const toggleFull = useCallback(() => {
+    if (full) {
+      setFull(false);
+      if (!keepFull) exitFullscreen(true);
+    } else {
+      setFull(true);
+      enterFullscreen();
+    }
+  }, [full, keepFull]);
   useEffect(() => {
     if (paused) return;
     const on = (e: KeyboardEvent) => {
@@ -577,13 +591,14 @@ function Deck({ slides, at, go, onClose, bar, paused }: { slides: Slide[]; at: n
       else if (k === "Home") go(0);
       else if (k === "End") go(n - 1);
       else if (k === "f" || k === "F") toggleFull();
+      else if (k === "Escape" && full) toggleFull();
       else if (k === "Escape" && !document.fullscreenElement) onClose();
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [at, n, go, toggleFull, onClose, paused]);
+  }, [at, n, go, toggleFull, onClose, paused, full]);
   // Swipe left or right to turn a slide (a slide's own scrolling lists keep their vertical scroll).
   const start = useRef<{ x: number; y: number } | null>(null);
 
@@ -599,9 +614,14 @@ function Deck({ slides, at, go, onClose, bar, paused }: { slides: Slide[]; at: n
         <button className="bs-field" onClick={() => go(at - 1)} disabled={at === 0} aria-label="이전 장표">◀</button>
         <span className="num w-[4.2rem] shrink-0 whitespace-nowrap text-center font-semibold" aria-live="polite">{n ? at + 1 : 0} / {n}</span>
         <button className="bs-field" onClick={() => go(at + 1)} disabled={at >= n - 1} aria-label="다음 장표">▶</button>
-        <button className="bs-field" data-no-autofull onClick={toggleFull} title="전체 화면(F)"><Icon name="expand" size={20} /><span className="hidden sm:inline">{full ? "전체 화면 끝" : "전체 화면"}</span></button>
+        <button className="bs-field" data-no-autofull onClick={toggleFull} title="발표 화면: 장표만 크게, 누르면 다음 장(F)"><Icon name="expand" size={20} /><span className="hidden sm:inline">발표 화면</span></button>
         <button className="bs-field hidden lg:inline-flex" onClick={() => window.print()} title="장표마다 가로 A4 한 쪽, 인쇄 창에서 「PDF로 저장」">PDF 저장</button>
       </div>
+      {full && (
+        <button className="bs-exit no-print" data-no-autofull onClick={toggleFull}>
+          발표 끝
+        </button>
+      )}
       <div
         ref={stage}
         className="bs-stage"

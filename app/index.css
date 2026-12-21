@@ -245,6 +245,8 @@ main { overflow-x: clip; }
 .bs-pick.sm { flex: none; margin-top: 0; min-height: 40px; padding: 0 14px; font-size: 16px; }
 span.bs-pick { cursor: default; }
 .bs-stops li { align-items: center; }
+.bs-exit { position: fixed; top: max(12px, env(safe-area-inset-top)); right: 14px; z-index: 5; min-height: 44px; padding: 0 18px; border-radius: 999px; font-weight: 700; font-size: 0.95rem; color: #fff; background: rgba(255, 255, 255, 0.14); opacity: 0.55; }
+.bs-exit:hover, .bs-exit:focus-visible { opacity: 1; }
 .bs-rotate { display: none; }
 @media (max-height: 520px) {
   .bs-bar { flex-wrap: nowrap; overflow-x: auto; padding: 4px 8px; gap: 4px; scrollbar-width: none; }
