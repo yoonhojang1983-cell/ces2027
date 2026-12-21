@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CityMap } from "../components/CityMap";
 import { Icon } from "../components/Icon";
+import { CaptureRow } from "../components/CaptureRow";
 import { toast } from "../components/ui";
 import { art, stopIndexFor, useClock, VENUE_ART, venueLogo } from "../lib/day";
 import { legOf, legText, placeStops } from "../lib/geo";
@@ -394,6 +395,17 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
                             <Icon name="flag" size={15} /> 도착 체크인
                           </button>
                         ))}
+                      {canCheck &&
+                        arr &&
+                        (arr.left ? (
+                          <span className="inline-flex h-11 items-center whitespace-nowrap rounded-full bg-paper px-2.5 text-[0.86rem] font-bold text-muted">
+                            마침 <span className="num ml-1">{hhmm(lvNow(arr.left).minutes)}</span>
+                          </span>
+                        ) : (
+                          <button onClick={() => check(s, "leave")} className="btn-primary inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[0.86rem] font-bold" aria-label={`${s.title} 방문 끝`}>
+                            방문 끝
+                          </button>
+                        ))}
                       {order.get(s.id) && booth && (
                         <button onClick={() => nav.showOnMap(booth)} className="press-flat inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-full bg-white px-2.5 text-[0.86rem] font-bold text-navy ring-1 ring-inset ring-navy/15" aria-label={`부스 ${booth} 평면도에서 보기`}>
                           <Icon name="map" size={15} /> 평면도
@@ -414,6 +426,12 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
                         <div className="flex gap-2 py-3">{body}</div>
                       )}
                       {onMap}
+                      {/* While the team is at this place, its records are one tap away. */}
+                      {canCheck && arr && !arr.left && (
+                        <div className="mb-3.5 sm:ml-[3.9rem]">
+                          <CaptureRow target={{ companyId: c?.id, companyName: c?.name ?? s.title, scheduleId: s.id }} />
+                        </div>
+                      )}
                     </li>
                   );
                 })}

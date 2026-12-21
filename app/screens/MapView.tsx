@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useReducer, useRef, useState, type PointerEvent as RPE } from "react";
 import { Button, LinkButton, Pill, Section } from "../components/ui";
 import { boothPlanUrl, CesLinks } from "../components/CesLinks";
+import { CaptureRow } from "../components/CaptureRow";
+import { useChecks, useTeamArrival } from "../lib/checkins";
 import { ago, sendShareOff, shareStatusText } from "../lib/location";
 import { useNav } from "../lib/nav";
 import { allCompanies, boothOrder, buildingCenter, daySchedule, endOf, focusDate, googleWalkUrl, toLatLng, toXY } from "../lib/plan";
@@ -47,10 +49,14 @@ export function MapView({ date }: { date?: string } = {}) {
   // Counts every booth the person picks (also the same one again), so the panel comes back into view each time.
   const [pickSeq, bumpPick] = useReducer((n: number) => n + 1, 0);
   // A booth picked on the plan: any exhibitor from the official floor plan.
-  const [pick, setPick] = useState<{ num: string; name: string; x: number; y: number; layer: string } | null>(null);
+  // item: the day's visit chosen from the list, when several visits share one booth.
+  const [pick, setPick] = useState<{ num: string; name: string; x: number; y: number; layer: string; item?: string } | null>(null);
   const tap = useRef<{ x: number; y: number; t: number } | null>(null);
   // Booths marked "visited" on this phone: booth -> when, name, layer, and the memo record it made.
   const visits = useLiveQuery(() => getKv<Record<string, { at: number; name: string; layer: string; captureId?: string }>>("boothVisits", {}), []) ?? {};
+  // A planned booth counts as visited once anyone on my team checked in there (the same check-in as the schedule).
+  const { checks, check } = useChecks();
+  const arrival = useTeamArrival(checks);
 
   useEffect(() => {
     chips.current.get(layer)?.scrollIntoView({ block: "nearest", inline: "center" });
@@ -66,8 +72,22 @@ export function MapView({ date }: { date?: string } = {}) {
     const f = date ? { date } : focusDate(seed, n.date, n.year);
     const items = daySchedule(seed, me.team, f.date);
     const order = boothOrder(seed, items);
-    return { date: f.date, order, booths: order.map((o) => o.booth), routes: seed.routes[`${f.date}${me.team}조`] ?? [] };
+    // live: the plan shown is today's, so its booths take the team check-in.
+    return { date: f.date, live: f.date === n.date, order, booths: order.map((o) => o.booth), routes: seed.routes[`${f.date}${me.team}조`] ?? [] };
   }, [seed, me, date]);
+  // A visit of the day is done when the team checked in there; any other booth keeps its local mark.
+  const done = (o: { item: { id: string } }) => !!arrival(o.item.id);
+  // The day's visit a booth stands for (several visits can share one booth): the one picked from the
+  // list, else the one in progress, else the first not finished, else the last.
+  const visitAt = (num: string) => {
+    const ords = today?.order.filter((o) => o.booth === num.toUpperCase()) ?? [];
+    return (
+      ords.find((o) => o.item.id === pick?.item) ??
+      ords.find((o) => arrival(o.item.id) && !arrival(o.item.id)!.left) ??
+      ords.find((o) => !arrival(o.item.id)?.left) ??
+      ords[ords.length - 1]
+    );
+  };
 
   // Open on the hall of the day's first booth, not the city, unless another screen asked for a place.
   const opened = useRef(false);
@@ -83,11 +103,14 @@ export function MapView({ date }: { date?: string } = {}) {
   const planned = useMemo(() => {
     const m = new Map<string, { c: Company; mine: boolean }>();
     if (!seed) return m;
+    // Several companies can share one booth: my team's planned visit beats an optional ("선택") one.
+    const rank = (c: Company, mine: boolean) => (mine ? 2 : 0) + (c.status === "선택" ? 0 : 1);
     for (const c of allCompanies(seed)) {
       const b = String(c.booth ?? "").toUpperCase();
       if (!b || !seed.booths[b]) continue;
       const mine = c.team === me?.team || c.status === "테크투어";
-      if (!m.has(b) || (mine && !m.get(b)!.mine)) m.set(b, { c, mine });
+      const had = m.get(b);
+      if (!had || rank(c, mine) > rank(had.c, had.mine)) m.set(b, { c, mine });
     }
     return m;
   }, [seed, me]);
@@ -503,7 +526,7 @@ export function MapView({ date }: { date?: string } = {}) {
                           setFocus(o.booth);
                         }}
                       >
-                        <rect x={v[0] - rw} y={v[1] - r} width={rw * 2} height={r * 2} rx={r} fill={visits[o.booth] ? "#12805c" : "#0e2f5a"} stroke="#fff" strokeWidth={r * 0.18} />
+                        <rect x={v[0] - rw} y={v[1] - r} width={rw * 2} height={r * 2} rx={r} fill={today!.order.filter((x) => x.booth === o.booth).every(done) ? "#12805c" : "#0e2f5a"} stroke="#fff" strokeWidth={r * 0.18} />
                         <text x={v[0]} y={v[1] + r * 0.4} fontSize={r * 1.15} textAnchor="middle" fill="#fff" fontWeight={800} fontFamily="Sora, Pretendard, sans-serif">
                           {tag}
                         </text>
@@ -568,7 +591,7 @@ export function MapView({ date }: { date?: string } = {}) {
           // Phone: the booth panel opens below the fold, so the picked booth is named on the plan itself.
           const sel = pick && pick.layer === layer ? pick : focusBooth && focusBooth[2] === layer ? { num: focus!, name: focusBooth[5] ?? "" } : null;
           if (!sel) return null;
-          const title = planned.get(sel.num.toUpperCase())?.c.name?.trim() || sel.name?.trim();
+          const title = visitAt(sel.num)?.company?.name?.trim() || planned.get(sel.num.toUpperCase())?.c.name?.trim() || sel.name?.trim();
           return (
             <div className="absolute inset-x-2 bottom-6 flex items-center gap-2 rounded-2xl bg-white py-1.5 pl-3.5 pr-1.5 shadow-[0_12px_28px_-12px_rgba(10,30,60,0.6)] ring-1 ring-navy/15 lg:hidden">
               <span role="status" aria-live="polite" className="min-w-0 flex-1">
@@ -622,8 +645,13 @@ export function MapView({ date }: { date?: string } = {}) {
         if (!num) return null;
         const name = pick?.name ?? focusBooth?.[5] ?? "";
         const p = planned.get(num.toUpperCase());
-        const visited = !!visits[num];
         const ords = today?.order.filter((o) => o.booth === num.toUpperCase()) ?? [];
+        // Today's planned visit here: its button is the team check-in. Any other booth keeps a local mark.
+        const ord = visitAt(num);
+        const arr = ord ? arrival(ord.item.id) : undefined;
+        const visited = ord ? !!arr : !!visits[num];
+        // Today's visit names the company at a shared booth; otherwise the planned one.
+        const who = ord?.company ?? p?.c;
         const pt = pick ?? (focusBooth ? { x: focusBooth[0], y: focusBooth[1] } : null);
         const ll = pt && base ? toLatLng(base, pt.x, pt.y) : focusLL;
         return (
@@ -631,14 +659,26 @@ export function MapView({ date }: { date?: string } = {}) {
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="num m-0 text-[0.9rem] font-semibold text-muted">부스 {num}</p>
-                <p className="m-0 text-[1.2rem] font-bold leading-snug">{p?.c.name ?? name}</p>
+                <p className="m-0 text-[1.2rem] font-bold leading-snug">{who?.name ?? name}</p>
                 <p className="m-0 mt-1 flex flex-wrap gap-1.5 text-[0.88rem]">
-                  {ords.map((ord) => (
-                    <span key={ord.n} className="num rounded-full bg-navy px-2.5 py-0.5 font-bold text-white">
-                      {ord.n}번째 방문 · {ord.item.start}–{hhmm(endOf(ord.item))}
-                      {ords.length > 1 && ord.company ? ` · ${ord.company.name}` : ""}
-                    </span>
-                  ))}
+                  {ords.length > 1 && pt
+                    ? // Several visits here: tap one to check in and record for it.
+                      ords.map((o) => (
+                        <button
+                          key={o.n}
+                          onClick={() => setPick({ num, name, x: pt.x, y: pt.y, layer: pick?.layer ?? focusBooth?.[2] ?? layer, item: o.item.id })}
+                          aria-pressed={o === ord}
+                          className={`num min-h-[2.4rem] rounded-full px-2.5 py-0.5 font-bold ${o === ord ? "bg-navy text-white" : "bg-white text-navy ring-1 ring-inset ring-navy/30"}`}
+                        >
+                          {o.n}번째 방문 · {o.item.start}–{hhmm(endOf(o.item))}
+                          {o.company ? ` · ${o.company.name}` : ""}
+                        </button>
+                      ))
+                    : ords.map((o) => (
+                        <span key={o.n} className="num rounded-full bg-navy px-2.5 py-0.5 font-bold text-white">
+                          {o.n}번째 방문 · {o.item.start}–{hhmm(endOf(o.item))}
+                        </span>
+                      ))}
                   {p ? (
                     <span className="rounded-full bg-navy px-2.5 py-0.5 font-semibold text-white">{p.c.status === "테크투어" ? `테크투어 · ${p.c.date}` : `${p.c.team}조 방문 계획 · ${p.c.date}`}</span>
                   ) : (
@@ -651,13 +691,27 @@ export function MapView({ date }: { date?: string } = {}) {
                 닫기
               </button>
             </div>
-            {(p?.c.short || p?.c.product) && <p className="m-0 mt-2 text-[0.98rem]">{p.c.short || p.c.product}</p>}
+            {(who?.short || who?.product) && <p className="m-0 mt-2 text-[0.98rem]">{who.short || who.product}</p>}
             <div className="mt-3 grid grid-cols-2 gap-2">
-              <Button tone={visited ? "secondary" : "ember"} disabled={saving} onClick={() => void markVisited({ num, name: p?.c.name ?? name, layer: pick?.layer ?? focusBooth?.[2] ?? layer }, !visited)}>
-                {visited ? "방문 표시 지우기" : "방문했어요"}
-              </Button>
-              {p ? (
-                <Button tone="secondary" onClick={() => nav.open({ kind: "company", id: p.c.id })}>
+              {ord ? (
+                !today?.live ? null : !arr ? (
+                  <Button tone="ember" onClick={() => void check(ord.item, "arrive")}>
+                    도착 체크인
+                  </Button>
+                ) : !arr.left ? (
+                  <Button onClick={() => void check(ord.item, "leave")}>방문 끝</Button>
+                ) : (
+                  <Button tone="secondary" disabled>
+                    마침 <span className="num">{hhmm(lvNow(arr.left).minutes)}</span>
+                  </Button>
+                )
+              ) : (
+                <Button tone={visits[num] ? "secondary" : "ember"} disabled={saving} onClick={() => void markVisited({ num, name: p?.c.name ?? name, layer: pick?.layer ?? focusBooth?.[2] ?? layer }, !visits[num])}>
+                  {visits[num] ? "방문 표시 지우기" : "방문했어요"}
+                </Button>
+              )}
+              {who ? (
+                <Button tone="secondary" onClick={() => nav.open({ kind: "company", id: who.id })}>
                   기업 정보
                 </Button>
               ) : (
@@ -665,17 +719,18 @@ export function MapView({ date }: { date?: string } = {}) {
                   기업 찾아보기
                 </LinkButton>
               )}
-              <Button tone="secondary" onClick={() => nav.record(p?.c.id)}>
-                이 부스 기록
-              </Button>
               {ll && (
                 <LinkButton href={googleWalkUrl(ll[0], ll[1])} external>
                   길찾기
                 </LinkButton>
               )}
-              <LinkButton href={boothPlanUrl(num)} external className={ll ? "col-span-2" : ""}>
-                CES 공식 지도에서 보기
+              <LinkButton href={boothPlanUrl(num)} external className={ll ? "" : "col-span-2"}>
+                CES 공식 지도
               </LinkButton>
+            </div>
+            <div className="mt-3 border-t border-line pt-3">
+              <p className="m-0 mb-2 text-[0.95rem] font-bold">이 부스 기록</p>
+              <CaptureRow target={{ companyId: who?.id, companyName: who?.name ?? (name || `부스 ${num}`), scheduleId: ord?.item.id }} />
             </div>
           </section>
         );
@@ -690,13 +745,13 @@ export function MapView({ date }: { date?: string } = {}) {
           const extra = Object.entries(visits).filter(([b, v]) => v.layer === layer && !planned.has(b));
           const dayList = today?.order ?? [];
           if (!rows.length && !extra.length && !dayList.length) return null;
-          const open = (b: string, name: string, at = layer) => {
+          const open = (b: string, name: string, at = layer, item?: string) => {
             if (at !== layer) {
               // The frame effect resets the view on a hall change; focus makes it zoom to the booth instead.
               setLayer(at);
               setFocus(b);
               const v0 = seed!.booths[b];
-              if (v0) setPick({ num: b, name, x: v0[0], y: v0[1], layer: at });
+              if (v0) setPick({ num: b, name, x: v0[0], y: v0[1], layer: at, item });
               bumpPick();
               if (!wide()) svgRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
               return;
@@ -708,7 +763,7 @@ export function MapView({ date }: { date?: string } = {}) {
             const y = v ? v[1] : d?.[3];
             if (x === undefined || y === undefined) return;
             setFocus(undefined);
-            setPick({ num: b, name, x, y, layer: at });
+            setPick({ num: b, name, x, y, layer: at, item });
             const fw = fr ? fr[2] - fr[0] : frame.w;
             const fh = fr ? fr[3] - fr[1] : frame.h;
             const w = Math.max(fw, fh) / 3.2;
@@ -738,8 +793,8 @@ export function MapView({ date }: { date?: string } = {}) {
                     return (
                       <li key={`${o.booth}:${o.n}`} className="border-t border-line first:border-0">
                         <div className="flex gap-3 py-3">
-                          <span className={`num flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[0.95rem] font-bold text-white ${visits[o.booth] ? "bg-[#12805c]" : "bg-navy"}`}>{o.n}</span>
-                          <button onClick={() => open(o.booth, c?.name ?? o.item.title, at)} className="min-w-0 flex-1 text-left" aria-label={`${o.n}번째 방문 ${c?.name ?? o.item.title}, 부스 ${o.booth}, 평면도에서 보기`}>
+                          <span className={`num flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[0.95rem] font-bold text-white ${done(o) ? "bg-[#12805c]" : "bg-navy"}`}>{o.n}</span>
+                          <button onClick={() => open(o.booth, c?.name ?? o.item.title, at, o.item.id)} className="min-w-0 flex-1 text-left" aria-label={`${o.n}번째 방문 ${c?.name ?? o.item.title}, 부스 ${o.booth}, 평면도에서 보기`}>
                             <b className="block leading-snug">{c?.name ?? o.item.title}</b>
                             <span className="num block text-[0.95rem] text-muted">
                               {o.item.start}–{hhmm(endOf(o.item))}

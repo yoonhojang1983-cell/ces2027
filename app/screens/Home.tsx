@@ -17,7 +17,9 @@ import { dateLabel, dow, hhmm, lastShuttle, lvNow, nowMs, spanText, toMinutes } 
 import type { News, ScheduleItem, Seed, MapBase, Member } from "../lib/types";
 import { sendSentence } from "./Summary";
 import { useWakeLock } from "../lib/wake";
-import { useChecks, useTeamArrival } from "../lib/checkins";
+import { CHECK_KINDS, useChecks, useTeamArrival } from "../lib/checkins";
+import { useVisitNow } from "../lib/visit";
+import { CaptureRow } from "../components/CaptureRow";
 
 const VISIT = new Set(["방문", "필수", "투어"]);
 
@@ -137,15 +139,22 @@ function Field({ day }: { day: Day }) {
   const arrival = useTeamArrival(checks);
   const { mates } = useEveryone();
   const stops = useMemo(() => (base && seed ? placeStops(base, seed, v.stops) : []), [base, seed, v.stops]);
-  const main = v.now ?? v.next;
+  // The card follows the team: a visit in progress first (even past its slot), otherwise the first item
+  // from now on that the team has not finished.
+  const open = useVisitNow();
+  const ahead = [v.now, v.next, ...v.later].filter(Boolean) as ScheduleItem[];
+  const undone = (s: ScheduleItem) => !(CHECK_KINDS.has(s.kind) && arrival(s.id)?.left);
+  const main = v.preview ? (v.now ?? v.next) : (open?.item ?? ahead.find(undone) ?? v.now ?? v.next);
+  const visiting = !!main && !v.preview && CHECK_KINDS.has(main.kind) && !!arrival(main.id) && !arrival(main.id)!.left;
+  const hasNext = !!main && ahead.some((s) => s.id !== main.id && undone(s) && toMinutes(s.start) >= toMinutes(main.start));
   const headIdx = main ? stopIndexFor(v.stops, textOf(main), v.preview ? 0 : v.stops.length - 1) : 0;
   const company = main && companyForItem(seed!, main);
   const booth = main && boothOf(main.place);
   const mainStop = v.stops[headIdx];
-  const startsIn = main && !v.now && !v.preview ? toMinutes(main.start) - clock.minutes : 0;
+  const startsIn = main && main !== v.now && !v.preview ? toMinutes(main.start) - clock.minutes : 0;
   const left = lastShuttle(v.date) - clock.minutes;
   const pinned = (news?.notices ?? []).filter((n) => !n.acked).sort((a, b) => b.at - a.at);
-  const later = (v.now ? [v.next, ...v.later] : v.later).filter(Boolean).slice(0, 3) as ScheduleItem[];
+  const later = ahead.filter((s) => s.id !== main?.id && undone(s) && toMinutes(s.start) >= toMinutes(main?.start ?? "00:00")).slice(0, 3);
   const korea = (clock.minutes + 17 * 60) % (24 * 60);
 
   return (
@@ -199,8 +208,8 @@ function Field({ day }: { day: Day }) {
           <article className="rounded-[24px] bg-white p-5 shadow-[0_18px_40px_-28px_rgba(10,30,60,0.55)] card-edge">
             <div className="flex items-baseline justify-between gap-3">
               <p className="m-0 text-[1rem] font-bold text-ember">
-                {v.now ? "지금" : "다음"}
-                {startsIn > 0 && startsIn < 12 * 60 ? ` · ${spanText(startsIn)} 뒤` : ""}
+                {visiting ? "방문 중" : main === v.now ? "지금" : "다음"}
+                {!visiting && startsIn > 0 && startsIn < 12 * 60 ? ` · ${spanText(startsIn)} 뒤` : ""}
               </p>
               <p className="num m-0 text-[1rem] text-muted">
                 {main.start}–{hhmm(endOf(main))}
@@ -232,7 +241,7 @@ function Field({ day }: { day: Day }) {
             </div>
 
             {!v.preview &&
-              VISIT.has(main.kind) &&
+              CHECK_KINDS.has(main.kind) &&
               (!arrival(main.id) ? (
                 <Button big tone="ember" className="mt-4 w-full" onClick={() => check(main, "arrive")}>
                   도착했어요
@@ -240,12 +249,15 @@ function Field({ day }: { day: Day }) {
               ) : !arrival(main.id)!.left ? (
                 <>
                   {arrival(main.id)!.by !== me!.id && (
-                    <p className="m-0 mt-4 text-center text-[0.92rem] font-semibold text-ok">
+                    <p className="m-0 mt-3 text-[0.92rem] font-semibold text-ok">
                       {memberName(arrival(main.id)!.by).split(" ")[0]}님이 <span className="num">{hhmm(lvNow(arrival(main.id)!.at).minutes)}</span>에 {me!.team}조 도착을 알렸어요
                     </p>
                   )}
-                  <Button big className="mt-2 w-full" onClick={() => check(main, "leave")}>
-                    방문 끝났어요
+                  <div className="mt-4">
+                    <CaptureRow big target={{ companyId: company?.id, companyName: company?.name ?? main.title, scheduleId: main.id }} />
+                  </div>
+                  <Button big className="mt-3 w-full" onClick={() => check(main, "leave")}>
+                    {hasNext ? "방문 끝 → 다음" : "방문 끝"}
                   </Button>
                 </>
               ) : (
@@ -257,8 +269,8 @@ function Field({ day }: { day: Day }) {
                 <Quick href={googleGoUrl(mainStop, headIdx > 0 && walking(v.stops[headIdx - 1].key, mainStop.key))} icon="pin" label="길찾기" />
               )}
               <Quick onClick={() => nav.showOnMap(booth)} icon="map" label="부스 위치" />
-              {company ? <Quick onClick={() => nav.open({ kind: "company", id: company.id })} icon="company" label="기업 카드" /> : <Quick onClick={() => nav.open({ kind: "interpret" })} icon="translate" label="통역" />}
-              <Quick onClick={() => nav.record(company?.id, main.id)} icon="camera" label="기록" />
+              {company ? <Quick onClick={() => nav.open({ kind: "company", id: company.id })} icon="company" label="기업 카드" /> : <Quick onClick={() => nav.record(undefined, main.id)} icon="camera" label="기록" />}
+              <Quick onClick={() => nav.open({ kind: "interpret" })} icon="translate" label="통역" />
             </div>
           </article>
         ) : (

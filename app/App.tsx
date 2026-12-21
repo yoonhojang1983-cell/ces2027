@@ -1,6 +1,7 @@
 import { Amenities } from "./screens/Amenities";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRegisterSW } from "virtual:pwa-register/react";
+import { CaptureHost } from "./components/CaptureHost";
 import { Icon } from "./components/Icon";
 import { toast, ToastHost } from "./components/ui";
 import { openedAsApp } from "./lib/install";
@@ -35,6 +36,8 @@ export default function App() {
       <UpdateCtx.Provider value={updates}>
         <Gate />
       </UpdateCtx.Provider>
+      {/* Camera inputs and the memo sheet of the record buttons: outside every screen, so they survive one closing. */}
+      <CaptureHost />
       <ToastHost />
     </AppProvider>
   );
@@ -164,6 +167,10 @@ function HeadButton({ icon, label, onClick, badge = 0, aria }: { icon: string; l
 function Shell() {
   const { news, sync, online } = useApp();
   const [tab, setTab] = useState<Tab>("home");
+  // A new tab starts at its top (a screen that scrolls itself does so later, in its own effect).
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+  }, [tab]);
   const [planView, setPlanView] = useState<PlanView>("route");
   const [overlay, setOverlay] = useState<Overlay>(null);
   const [mapFocus, setMapFocus] = useState<Nav["mapFocus"]>(null);

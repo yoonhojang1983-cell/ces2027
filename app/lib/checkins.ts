@@ -1,9 +1,9 @@
 // Check-ins at the planned places: "도착했어요" and "마쳤어요" per schedule item. Kept on this phone
 // (works offline) and sent to the relay, which shares every member's check-ins with the delegation.
-import { useEffect, useRef, useState } from "react";
 import { toast } from "../components/ui";
 import { getKv, setKv } from "./db";
 import { haptic } from "./haptic";
+import { useLiveQuery } from "./live";
 import { useApp } from "./store";
 import { enqueue } from "./sync";
 import type { CheckinRow, ScheduleItem } from "./types";
@@ -12,44 +12,41 @@ import type { CheckinRow, ScheduleItem } from "./types";
 export type Checks = Record<string, { arrive?: number; leave?: number }>;
 export const CHECK_KINDS = new Set(["방문", "필수", "투어", "관람", "공통"]);
 
+// Every change reads the stored check-ins afresh, one change at a time: a screen opened earlier (or an
+// undo in an old toast) never writes back a copy that misses check-ins made meanwhile on another screen.
+let queue: Promise<unknown> = Promise.resolve();
+const serial = <T,>(fn: () => Promise<T>) => {
+  const run = queue.then(fn, fn);
+  queue = run.catch(() => undefined);
+  return run;
+};
+
 export function useChecks() {
-  const [checks, setState] = useState<Checks>({});
-  const latest = useRef<Checks>({}); // the undo in a toast runs later, after other check-ins
-  const loaded = useRef<Promise<Checks> | null>(null);
-  const setChecks = (c: Checks) => {
-    latest.current = c;
-    setState(c);
-  };
-  // A tap before the saved check-ins are read must not overwrite them.
-  const load = () => (loaded.current ??= getKv<Checks>("myCheckins", {}).then((c) => (setChecks({ ...c, ...latest.current }), latest.current)));
-  useEffect(() => {
-    void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  async function check(s: ScheduleItem, kind: "arrive" | "leave") {
-    await load();
-    const before = latest.current;
-    const at = Date.now();
-    // A new arrival starts a new visit: an old "finished" no longer applies.
-    const next = { ...before, [s.id]: kind === "arrive" ? { arrive: at } : { ...before[s.id], leave: at } };
-    setChecks(next);
+  // Live: every screen sees a check-in made on any other screen of this phone.
+  const checks = useLiveQuery(() => getKv<Checks>("myCheckins", {}), []) ?? {};
+  function check(s: ScheduleItem, kind: "arrive" | "leave") {
     haptic("success");
-    await setKv("myCheckins", next);
-    await enqueue("checkin", { schedule: s.id, kind, at, title: s.title, place: s.place }, `${s.title} ${kind === "arrive" ? "도착" : "종료"}`);
-    toast(kind === "arrive" ? "도착을 기록했어요. 우리 조 모두 이 건물에 있는 것으로 보여요." : "방문을 마쳤어요. 우리 조 모두 마친 것으로 보여요.", () => undo(s, before[s.id]));
+    return serial(async () => {
+      const before = await getKv<Checks>("myCheckins", {});
+      const at = Date.now();
+      // A new arrival starts a new visit: an old "finished" no longer applies.
+      await setKv("myCheckins", { ...before, [s.id]: kind === "arrive" ? { arrive: at } : { ...before[s.id], leave: at } });
+      await enqueue("checkin", { schedule: s.id, kind, at, title: s.title, place: s.place }, `${s.title} ${kind === "arrive" ? "도착" : "종료"}`);
+      const prev = before[s.id];
+      toast(kind === "arrive" ? "도착을 기록했어요. 우리 조 모두 이 건물에 있는 것으로 보여요." : "방문을 마쳤어요. 우리 조 모두 마친 것으로 보여요.", () => void undo(s, prev));
+    });
   }
   /** Take back the check-ins of one item only (other items checked meanwhile stay). */
-  async function undo(s: ScheduleItem, prev?: { arrive?: number; leave?: number }) {
-    await load();
-    const next = { ...latest.current, [s.id]: prev ?? {} };
-    setChecks(next);
-    await setKv("myCheckins", next);
-    await enqueue("checkin", { schedule: s.id, kind: "undo", at: Date.now() }, `${s.title} 되돌리기`);
-    if (prev?.arrive) await enqueue("checkin", { schedule: s.id, kind: "arrive", at: prev.arrive, title: s.title, place: s.place }, `${s.title} 도착`);
+  function undo(s: ScheduleItem, prev?: { arrive?: number; leave?: number }) {
+    return serial(async () => {
+      const cur = await getKv<Checks>("myCheckins", {});
+      await setKv("myCheckins", { ...cur, [s.id]: prev ?? {} });
+      await enqueue("checkin", { schedule: s.id, kind: "undo", at: Date.now() }, `${s.title} 되돌리기`);
+      if (prev?.arrive) await enqueue("checkin", { schedule: s.id, kind: "arrive", at: prev.arrive, title: s.title, place: s.place }, `${s.title} 도착`);
+    });
   }
   return { checks, check, undo };
 }
-
 
 /** A team visits booths together: the first member to check in marks the whole team as arrived, and the
  *  first "finished" after that ends the visit for the whole team. Everyone sees the same first arrival;
