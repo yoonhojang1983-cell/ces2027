@@ -1,2 +1,2 @@
-export const APP_VERSION = "0.3.18";
-export const APP_NEWS = "정리 화면에 '오늘 재평가' 추가: 조별로 합의한 기업 점수를 입력해 두 조가 함께 봄";
+export const APP_VERSION = "0.3.19";
+export const APP_NEWS = "현장 재평가표 새 디자인: 큰 총점과 등급 막대, 요인별 넓은 1~5 선택, 태블릿 좌우 배치";

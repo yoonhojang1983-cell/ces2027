@@ -183,108 +183,117 @@ function RescoreSheet({ team, company, booth, date, saved, current, draft, readO
   }
   const diff = total !== undefined && preTotal ? total - preTotal : undefined;
   const who = (e: EvalRow) => `${memberName(e.by).split(" ")[0]} · ${e.date === date ? "" : `${e.date} `}${hhmm(lvNow(e.at).minutes)}`;
-  const by = draft ? "보내지 못했어요. 그사이 다른 점수가 저장됐을 수 있어요. 확인 후 다시 저장해 주세요." : saved ? `${who(saved)}${saved.pending ? " · 보내는 중" : ""}${saved.date !== date ? " (이전 점수)" : ""}` : "새로 입력";
+  const status = draft ? "보내지 못했어요. 그사이 다른 점수가 저장됐을 수 있어요. 확인 후 다시 저장해 주세요." : saved ? `${who(saved)} 저장${saved.pending ? " · 보내는 중" : ""}${saved.date !== date ? " · 이전 점수" : ""}` : "저장 전";
+  const left = shownF.filter((x) => x === undefined).length;
 
   return (
-    <Sheet title={`${company.name} 재평가`} onClose={onClose}>
-      {/* Form head: what is scored, by whom. */}
-      <section aria-label="평가 대상" className="bg-white ring-1 ring-ink/70">
-        <div className="flex items-baseline justify-between gap-3 border-b border-ink/70 px-4 py-3">
-          <h2 className="m-0 text-[1.2rem] font-bold tracking-[-0.01em]">현장 재평가표</h2>
-          <p className="num m-0 shrink-0 text-[0.95rem] font-semibold text-muted">{date}</p>
+    <Sheet title={`${company.name} 재평가`} onClose={onClose} wide>
+      {/* Phone: one column in reading order. Tablet: summary and opinion pinned on the left, factors on the right. */}
+      <div className="flex flex-col gap-4 p-4 lg:grid lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:grid-rows-[auto_auto_1fr] lg:items-start lg:gap-x-6 lg:px-6 lg:pt-6">
+      {/* Hero: continues the sheet's dark header. The live total and its grade band are the one loud thing here. */}
+      <section aria-label="평가 요약" className="-mx-4 -mt-4 rounded-b-[30px] bg-night px-5 pb-6 pt-4 text-white lg:mx-0 lg:mt-0 lg:col-start-1 lg:row-start-1 lg:rounded-[30px] lg:px-7 lg:py-6">
+        <div className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <p className="num m-0 text-[0.9rem] font-semibold text-sky">
+              현장 재평가 · {date} · {team}조 합의
+            </p>
+            <h2 className="m-0 mt-1 truncate text-[1.95rem] font-bold leading-tight tracking-[-0.02em]">{company.name}</h2>
+            <p className="num m-0 mt-1 text-[0.92rem] text-white/60">
+              {booth ? `부스 ${booth}` : "부스 미정"}
+              {preTotal ? ` · 사전 ${preTotal}점 ${company.grade ?? ""}` : ""}
+            </p>
+          </div>
+          <div className="shrink-0 text-right" aria-live="polite">
+            <p className="num m-0 leading-none">
+              {total !== undefined ? <span className="text-[3.4rem] font-bold tracking-[-0.045em]">{total}</span> : <span className="text-[3.4rem] font-light tracking-[-0.045em] text-white/35" aria-label="총점 미정">–</span>}
+            </p>
+            <p className="m-0 mt-1 text-[0.95rem] font-semibold">
+              {total !== undefined ? (
+                <>
+                  <span className="mr-1.5 inline-grid h-7 w-7 place-items-center rounded-full bg-white text-[0.95rem] font-bold text-night">{gradeOf(total)}</span>
+                  {diff !== undefined && <span className={`num ${diff > 0 ? "text-[#6be3a6]" : diff < 0 ? "text-amber" : "text-white/60"}`}>{diff > 0 ? `▲${diff}` : diff < 0 ? `▼${-diff}` : "±0"}</span>}
+                </>
+              ) : (
+                <span className="text-white/60">{left}개 남음</span>
+              )}
+            </p>
+          </div>
         </div>
-        <dl className="m-0 grid grid-cols-[4.5rem_1fr] text-[0.98rem] [&>dd]:border-b [&>dd]:border-line [&>dt]:border-b [&>dt]:border-line [&>*:nth-last-child(-n+2)]:border-0">
-          <dt className="bg-paper px-3 py-2.5 font-semibold text-muted">기업</dt>
-          <dd className="m-0 px-3 py-2.5 font-bold">{company.name}</dd>
-          <dt className="bg-paper px-3 py-2.5 font-semibold text-muted">평가</dt>
-          <dd className="m-0 px-3 py-2.5">
-            {team}조 합의{booth ? <span className="num text-muted"> · 부스 {booth}</span> : null}
-          </dd>
-          <dt className="bg-paper px-3 py-2.5 font-semibold text-muted">입력</dt>
-          <dd className={`m-0 px-3 py-2.5 ${draft || saved?.pending ? "font-semibold text-[#b0480c]" : "text-muted"}`}>{by}</dd>
-        </dl>
+        <GradeGauge total={total} pre={preTotal} />
+        <p className={`m-0 mt-4 text-[0.88rem] ${draft || saved?.pending ? "font-semibold text-amber" : "text-white/55"}`}>{status}</p>
       </section>
 
-      {/* The sheet itself: one row per factor, the five points as the columns. */}
-      <section aria-label="요인별 점수" className="bg-white ring-1 ring-ink/70">
-        <p className="m-0 border-b border-line px-3 py-2 text-[0.85rem] text-muted">1 미흡 · 2 다소 미흡 · 3 보통 · 4 우수 · 5 매우 우수 · 요인별 20점 만점(×4)</p>
-        <div className="grid grid-cols-[minmax(5.2rem,1fr)_2.3rem_repeat(5,2.15rem)] lg:grid-cols-[minmax(10rem,1fr)_4.5rem_repeat(5,5.5rem)] border-b border-ink/70 bg-paper text-center text-[0.82rem] font-bold text-muted">
-          <span className="whitespace-nowrap px-2.5 py-2 text-left">평가 요인</span>
-          <span className="border-l border-line py-2">사전</span>
-          {[1, 2, 3, 4, 5].map((n) => (
-            <span key={n} className="num border-l border-line py-2">
-              {n}
-            </span>
-          ))}
-        </div>
+      <div className="flex flex-col gap-4 lg:col-start-2 lg:row-span-3 lg:row-start-1">
+      <p className="m-0 flex flex-wrap gap-x-3 gap-y-0.5 px-1 text-[0.86rem] text-muted">
+        {["미흡", "다소 미흡", "보통", "우수", "매우 우수"].map((w, i) => (
+          <span key={w} className="whitespace-nowrap">
+            <b className="num mr-1 text-ink">{i + 1}</b>
+            {w}
+          </span>
+        ))}
+      </p>
+
+      {/* One row per factor: name and what it weighs, then the five points as one wide control with the pre-trip pin under it. */}
+      <section aria-label="요인별 점수" className="rounded-[26px] bg-white px-4 py-1 card-edge lg:px-6">
         {FACTORS.map((fac, i) => {
-          const half = pre && !Number.isInteger(pre[i]) ? pre[i] : undefined;
+          const p = pre?.[i];
+          const half = p !== undefined && !Number.isInteger(p) ? p : undefined;
           const undecided = !readOnly && shownF[i] === undefined && half !== undefined;
+          const v = shownF[i];
+          // Shown on the same 20-point scale as the factor score next to it.
+          const d = v !== undefined && p !== undefined ? Math.round((v - p) * 4 * 10) / 10 : undefined;
           return (
-            <div key={fac.name} className="border-b border-line last:border-0">
-              <div className="grid grid-cols-[minmax(5.2rem,1fr)_2.3rem_repeat(5,2.15rem)] lg:grid-cols-[minmax(10rem,1fr)_4.5rem_repeat(5,5.5rem)] items-stretch" role="radiogroup" aria-label={`${fac.name} 점수`}>
-                <p className="m-0 flex items-center px-2.5 py-2 text-[1.02rem] font-bold leading-tight [overflow-wrap:normal]">{fac.name}</p>
-                <span className={`num flex items-center justify-center border-l border-line text-[0.98rem] ${half !== undefined ? "font-bold text-[#b0480c]" : "text-muted"}`}>{pre ? pre[i] : "–"}</span>
-                {[1, 2, 3, 4, 5].map((n) => {
-                  const on = shownF[i] === n;
-                  const candidate = half !== undefined && (n === Math.floor(half) || n === Math.ceil(half));
-                  return (
-                    <span key={n} className="border-l border-line p-[3px]">
+            <div key={fac.name} className="border-t border-line py-4 first:border-0">
+              <div className="flex items-baseline justify-between gap-3">
+                <h3 className="m-0 text-[1.08rem] font-bold tracking-[-0.01em]">{fac.name}</h3>
+                <p className="num m-0 shrink-0 text-[0.9rem] text-muted">
+                  {d !== undefined && d !== 0 ? <b className={`mr-2 ${d > 0 ? "text-[#12805c]" : "text-[#c94d00]"}`}>{d > 0 ? `▲${d}` : `▼${-d}`}</b> : null}
+                  <span className="font-bold text-ink">{v !== undefined ? v * 4 : "–"}</span>
+                  <span>/20</span>
+                </p>
+              </div>
+              <p className={`m-0 mt-0.5 text-[0.86rem] leading-snug ${undecided ? "font-semibold text-[#b0480c]" : "text-muted"}`}>{undecided ? `사전 ${half}점이에요. 현장에서 본 대로 정해 주세요(기준 ${Math.floor(half!)}점 또는 ${Math.ceil(half!)}점).` : fac.hint}</p>
+              <div className="relative mt-3 pb-6">
+                <div className="grid grid-cols-5 gap-1 rounded-[18px] bg-paper p-1" role="radiogroup" aria-label={`${fac.name} 점수`}>
+                  {[1, 2, 3, 4, 5].map((n) => {
+                    const on = v === n;
+                    const candidate = undecided && (n === Math.floor(half!) || n === Math.ceil(half!));
+                    return (
                       <button
+                        key={n}
                         role="radio"
                         aria-checked={on}
                         aria-label={`${fac.name} ${n}점`}
                         disabled={readOnly}
                         onClick={() => choose(i, n)}
-                        className={`num grid h-11 w-full place-items-center rounded-[10px] text-[1.12rem] font-bold transition-colors duration-150 ${on ? "bg-navy text-white shadow-[0_6px_14px_-8px_rgba(14,47,90,0.9)]" : candidate && undecided ? "text-[#b0480c] outline-dashed outline-2 -outline-offset-2 outline-[#d9772f]" : "text-ink/35 hover:bg-paper"} disabled:cursor-default`}
+                        className={`num h-12 rounded-[14px] text-[1.2rem] font-bold transition-[background-color,color,box-shadow,transform] duration-200 active:scale-[0.96] disabled:cursor-default ${on ? "bg-navy text-white shadow-[0_10px_20px_-12px_rgba(14,47,90,0.95)]" : candidate ? "bg-white text-[#b0480c] ring-2 ring-inset ring-[#e8923f]" : "text-ink/75 hover:bg-white hover:text-ink"}`}
                       >
                         {n}
                       </button>
-                    </span>
-                  );
-                })}
+                    );
+                  })}
+                </div>
+                {p !== undefined && (
+                  // The pin sits under the pre-trip point; a half sits on the line between its two points.
+                  <span className="pointer-events-none absolute bottom-0 flex -translate-x-1/2 flex-col items-center" style={{ left: `calc(0.25rem + (100% - 1.5rem) * ${(p - 0.5) / 5} + 0.25rem * ${p - 1})` }} aria-hidden>
+                    <span className={`h-0 w-0 border-x-[5px] border-b-[6px] border-x-transparent ${half !== undefined ? "border-b-[#e8923f]" : "border-b-ink/35"}`} />
+                    <span className={`num whitespace-nowrap text-[0.8rem] font-semibold leading-tight ${half !== undefined ? "text-[#b0480c]" : "text-muted"}`}>사전 {p}</span>
+                  </span>
+                )}
               </div>
-              <p className={`m-0 px-2.5 pb-2 text-[0.83rem] leading-snug ${undecided ? "font-semibold text-[#b0480c]" : "text-muted"}`}>{undecided ? `사전 ${half}점: ${Math.floor(half!)}점과 ${Math.ceil(half!)}점 중에서 정해 주세요.` : fac.hint}</p>
             </div>
           );
         })}
-
-        {/* Totals: pre-trip against field, then the grade band the field total falls in. */}
-        <div className="grid grid-cols-[1fr_auto] items-end gap-3 border-t-2 border-ink/80 px-3 pb-3 pt-3" aria-live="polite">
-          <div>
-            <p className="m-0 text-[0.85rem] font-bold text-muted">합계(100점 만점)</p>
-            <p className="num m-0 mt-0.5 text-[0.95rem] text-muted">
-              사전 {preTotal ?? "–"}점{company.grade ? ` ${company.grade}` : ""}
-              {diff !== undefined && <span className={`ml-2 font-bold ${diff > 0 ? "text-[#12805c]" : diff < 0 ? "text-[#c94d00]" : ""}`}>{diff > 0 ? `▲${diff}` : diff < 0 ? `▼${-diff}` : "변동 없음"}</span>}
-            </p>
-          </div>
-          <p className="num m-0 text-right leading-none">
-            <span className="text-[2.6rem] font-bold tracking-[-0.03em]">{total ?? "–"}</span>
-            <span className="ml-1 text-[1rem] font-semibold text-muted">점</span>
-          </p>
-        </div>
-        <ol className="m-0 grid list-none grid-cols-4 border-t border-line p-0 text-center" aria-label="등급 구간">
-          {(
-            [
-              ["S", "85 이상"],
-              ["A", "75–84"],
-              ["B", "65–74"],
-              ["C", "65 미만"],
-            ] as const
-          ).map(([g, range]) => {
-            const on = total !== undefined && gradeOf(total) === g;
-            return (
-              <li key={g} aria-current={on || undefined} className={`border-l border-line py-2 first:border-0 ${on ? "bg-navy text-white" : "text-muted"}`}>
-                <b className="block text-[1.15rem] leading-tight">{g}</b>
-                <span className="num block text-[0.78rem]">{range}</span>
-              </li>
-            );
-          })}
-        </ol>
       </section>
 
-      <label className="block bg-white ring-1 ring-ink/70">
-        <span className="block border-b border-ink/70 px-3 py-2 text-[0.95rem] font-bold">종합 의견(선택)</span>
+      </div>
+      <label className="block rounded-[26px] bg-white px-4 pb-3 pt-4 card-edge lg:col-start-1 lg:row-start-2 lg:px-6">
+        <span className="flex items-baseline justify-between">
+          <span className="text-[1.02rem] font-bold">종합 의견</span>
+          <span className="num text-[0.82rem] text-muted">
+            {shownNote.length}/{NOTE_MAX}
+          </span>
+        </span>
         <textarea
           value={shownNote}
           maxLength={NOTE_MAX}
@@ -294,20 +303,20 @@ function RescoreSheet({ team, company, booth, date, saved, current, draft, readO
           }}
           disabled={readOnly}
           rows={4}
-          placeholder="달라진 점과 근거. 예: 국내 공공 실적, 실증 가능성·비용, 성능 수치 근거, 보안·폐쇄망, 국내 협력사"
-          className="block w-full resize-y bg-[linear-gradient(transparent_calc(2rem-1px),var(--color-line)_calc(2rem-1px))] bg-[length:100%_2rem] bg-local px-3 pt-[0.3rem] text-[1.02rem] leading-[2rem] outline-none"
+          placeholder="달라진 점과 근거를 적어요. 예: 국내 공공 실적, 실증 가능성·비용, 성능 수치 근거, 보안·폐쇄망, 국내 협력사"
+          className="mt-2 block w-full resize-y rounded-2xl bg-paper px-4 py-3 text-[1.02rem] leading-relaxed outline-none transition-shadow focus:bg-white focus:ring-2 focus:ring-navy/30"
         />
       </label>
 
       {(memos.length > 0 || thumbs.length > 0) && (
-        <section aria-label="이 휴대폰의 기록" className="px-1">
+        <section aria-label="이 휴대폰의 기록" className="px-1 lg:col-start-1 lg:row-start-3">
           <p className="m-0 mb-2 flex items-center gap-1.5 text-[0.95rem] font-bold text-muted">
             <Icon name="memo" size={17} /> 참고: 이 휴대폰의 기록 {records.length}건
           </p>
           {thumbs.length > 0 && (
             <div className="mb-2 grid grid-cols-4 gap-1.5">
               {thumbs.map((t) => (
-                <img key={t.id} src={t.thumb} alt="" className="aspect-square w-full rounded-lg object-cover" />
+                <img key={t.id} src={t.thumb} alt="" className="aspect-square w-full rounded-xl object-cover" />
               ))}
             </div>
           )}
@@ -322,9 +331,9 @@ function RescoreSheet({ team, company, booth, date, saved, current, draft, readO
       )}
 
       {/* The save bar stays in reach while the sheet scrolls. */}
-      <div className="sticky bottom-0 -mx-4 border-t border-line bg-paper/95 px-4 pb-3 pt-3 backdrop-blur">
+      <div className="sticky bottom-0 -mx-4 bg-gradient-to-t from-paper from-70% to-paper/0 px-4 pb-3 pt-6 lg:col-span-2 lg:mx-0 lg:px-0">
         {replaced && dirty && saved && (
-          <div role="alert" className="mb-2 flex items-center gap-3 text-[0.95rem]">
+          <div role="alert" className="mb-2 flex items-center gap-3 rounded-2xl bg-white px-4 py-3 text-[0.95rem] card-edge">
             <p className="m-0 flex-1 font-semibold text-[#b0480c]">
               {memberName(saved.by).split(" ")[0]}님이 방금 {saved.total}점을 저장했어요. 지금 저장하면 이 입력으로 바뀌어요.
             </p>
@@ -342,13 +351,44 @@ function RescoreSheet({ team, company, booth, date, saved, current, draft, readO
           </div>
         )}
         {readOnly ? (
-          <p className="m-0 text-center text-muted">{saved ? "" : "아직 현장 점수가 입력되지 않았어요. "}{team}조 점수는 {team}조 조원이나 총괄·관리자가 입력해요.</p>
+          <p className="m-0 rounded-2xl bg-white px-4 py-3 text-center text-muted card-edge">{saved ? "" : "아직 현장 점수가 입력되지 않았어요. "}{team}조 점수는 {team}조 조원이나 총괄·관리자가 입력해요.</p>
         ) : (
           <Button big onClick={() => void save()} disabled={!complete || busy} className="w-full">
-            {busy ? "저장하는 중…" : complete ? `${team}조 합의 점수 ${total}점(${gradeOf(total!)}) 저장` : `${shownF.filter((x) => x === undefined).length}개 요인을 더 정해 주세요`}
+            {busy ? "저장하는 중…" : complete ? `${team}조 합의 점수 ${total}점 · ${gradeOf(total!)}등급 저장` : `${left}개 요인을 더 정해 주세요`}
           </Button>
         )}
       </div>
+      </div>
     </Sheet>
+  );
+}
+
+/** 50–100 drawn to scale: C below 65, B 65–74, A 75–84, S 85 and up. The field total rides on it; the pre-trip total is a tick below. */
+function GradeGauge({ total, pre }: { total?: number; pre?: number }) {
+  const at = (x: number) => `${Math.min(100, Math.max(0, ((x - 50) / 50) * 100))}%`;
+  const bands = [
+    { g: "C", from: 50, to: 65 },
+    { g: "B", from: 65, to: 75 },
+    { g: "A", from: 75, to: 85 },
+    { g: "S", from: 85, to: 100 },
+  ];
+  const now = total !== undefined ? gradeOf(total) : undefined;
+  return (
+    <div className="relative mt-5 pt-1" role="img" aria-label={`등급 구간. 현장 ${total ?? "미정"}점, 사전 ${pre ?? "없음"}점`}>
+      <div className="flex h-2.5 gap-[3px]">
+        {bands.map((b) => (
+          <span key={b.g} className={`rounded-full transition-colors duration-300 ${now === b.g ? "bg-white" : "bg-white/18"}`} style={{ width: `${((b.to - b.from) / 50) * 100}%` }} />
+        ))}
+      </div>
+      {total !== undefined && <span className="absolute top-[-3px] h-[18px] w-[18px] -translate-x-1/2 rounded-full border-[3px] border-night bg-amber shadow-[0_0_0_2px_rgba(255,255,255,0.9)] transition-[left] duration-300" style={{ left: at(total) }} aria-hidden />}
+      {pre !== undefined && <span className="absolute top-[15px] h-2 w-[2px] -translate-x-1/2 bg-white/60" style={{ left: at(pre) }} aria-hidden />}
+      <div className="mt-3 flex text-[0.78rem]">
+        {bands.map((b) => (
+          <span key={b.g} className={`num ${now === b.g ? "font-bold text-white" : "text-white/45"}`} style={{ width: `${((b.to - b.from) / 50) * 100}%` }}>
+            {b.g} <span className="font-normal">{b.g === "S" ? "85+" : b.g === "C" ? "~64" : `${b.from}`}</span>
+          </span>
+        ))}
+      </div>
+    </div>
   );
 }
