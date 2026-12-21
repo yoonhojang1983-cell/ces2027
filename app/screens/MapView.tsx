@@ -564,6 +564,35 @@ export function MapView({ date }: { date?: string } = {}) {
           </button>
         </div>
         <p className="absolute bottom-1 left-2 m-0 text-[0.7rem] text-muted">© OpenStreetMap contributors (ODbL) · CES 평면도</p>
+        {(() => {
+          // Phone: the booth panel opens below the fold, so the picked booth is named on the plan itself.
+          const sel = pick && pick.layer === layer ? pick : focusBooth && focusBooth[2] === layer ? { num: focus!, name: focusBooth[5] ?? "" } : null;
+          if (!sel) return null;
+          const title = planned.get(sel.num.toUpperCase())?.c.name?.trim() || sel.name?.trim();
+          return (
+            <div className="absolute inset-x-2 bottom-6 flex items-center gap-2 rounded-2xl bg-white py-1.5 pl-3.5 pr-1.5 shadow-[0_12px_28px_-12px_rgba(10,30,60,0.6)] ring-1 ring-navy/15 lg:hidden">
+              <span role="status" aria-live="polite" className="min-w-0 flex-1">
+                <span className="num block text-[0.875rem] font-semibold leading-tight text-muted">부스 {sel.num}</span>
+                <b className="line-clamp-2 block text-[1.02rem] leading-snug">{title || "이름 없는 부스"}</b>
+              </span>
+              <button
+                onClick={() => {
+                  const el = panelRef.current;
+                  el?.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+                  el?.focus({ preventScroll: true }); // a screen reader continues from the booth details
+                }}
+                className="btn-primary min-h-12 shrink-0 rounded-xl px-3.5 text-[0.95rem] font-bold"
+              >
+                정보 보기
+              </button>
+              <button onClick={() => (setPick(null), setFocus(undefined))} aria-label="부스 선택 지우기" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-paper text-ink/70 ring-1 ring-line">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
+                  <path d="M6 6l12 12M18 6L6 18" />
+                </svg>
+              </button>
+            </div>
+          );
+        })()}
       </div>
       </div>
 
@@ -598,7 +627,7 @@ export function MapView({ date }: { date?: string } = {}) {
         const pt = pick ?? (focusBooth ? { x: focusBooth[0], y: focusBooth[1] } : null);
         const ll = pt && base ? toLatLng(base, pt.x, pt.y) : focusLL;
         return (
-          <section ref={panelRef} aria-label={`부스 ${num}`} className="scroll-mt-[calc(152px+env(safe-area-inset-top))] scroll-mb-28 rounded-[22px] bg-white p-4 card-edge">
+          <section ref={panelRef} tabIndex={-1} aria-label={`부스 ${num}`} className="outline-none scroll-mt-[calc(152px+env(safe-area-inset-top))] scroll-mb-28 rounded-[22px] bg-white p-4 card-edge">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
                 <p className="num m-0 text-[0.9rem] font-semibold text-muted">부스 {num}</p>
