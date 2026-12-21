@@ -206,7 +206,12 @@ export function EditItem({ id, date, visit, arrive, onClose }: { id?: string; da
               setSug(true);
             }}
             onKeyDown={(e) => e.key === "Escape" && setSug(false)}
-            onFocus={() => setSug(true)}
+            onFocus={(e) => {
+              setSug(true);
+              // The on-screen keyboard takes the lower half: bring the box (and the list under it) to the top.
+              const box = e.currentTarget.parentElement;
+              setTimeout(() => box?.scrollIntoView({ block: "start", behavior: "smooth" }), 350);
+            }}
             className={field}
             placeholder={isVisit ? "예: 영문 기업명 앞 글자, 부스 번호 5자리" : "예: 기업명, 부스 번호, 점심, 재방문"}
             aria-describedby="edit-find-note"
