@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Empty, Pill, Section, Sheet, toast } from "../components/ui";
 import { db, type Capture } from "../lib/db";
+import { useBackClose } from "../lib/back";
 import { useLiveQuery } from "../lib/live";
 import { useNav } from "../lib/nav";
 import { allCompanies, focusDate } from "../lib/plan";
@@ -116,7 +117,8 @@ export function Summary() {
   );
 }
 
-function CaptureSheet({ c, onClose }: { c: Capture; onClose: () => void }) {
+export function CaptureSheet({ c, onClose }: { c: Capture; onClose: () => void }) {
+  useBackClose(true, onClose);
   const { seed } = useApp();
   const companies = useMemo(() => (seed ? allCompanies(seed).sort((a, b) => a.name.localeCompare(b.name)) : []), [seed]);
   const [companyId, setCompanyId] = useState(c.companyId ?? "");

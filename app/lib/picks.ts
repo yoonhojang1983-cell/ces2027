@@ -4,6 +4,7 @@ import { toast } from "../components/ui";
 import { db, getKv, setKv } from "./db";
 import { evalKey } from "./evals";
 import { haptic } from "./haptic";
+import { eul } from "./josa";
 import { useLiveQuery } from "./live";
 import { useApp } from "./store";
 import { kick, uid } from "./sync";
@@ -39,5 +40,5 @@ export async function setPick(p: { team: string; company: string; name: string; 
   });
   kick();
   haptic("success");
-  toast(p.on ? `${p.name}을(를) 다시 볼 기술로 골랐어요.` : `${p.name}을(를) 다시 볼 기술에서 뺐어요.`);
+  toast(p.on ? `${eul(p.name)} 다시 볼 기술로 골랐어요.` : `${eul(p.name)} 다시 볼 기술에서 뺐어요.`);
 }

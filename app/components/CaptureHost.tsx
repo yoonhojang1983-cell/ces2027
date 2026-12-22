@@ -2,6 +2,7 @@
 // Being outside every screen, it survives a visit card that disappears while the camera is open.
 import { useEffect, useState } from "react";
 import { inputs, quickSave, saveFile, setCapture, takePending, useCapture } from "../lib/capture";
+import { useBackClose } from "../lib/back";
 import { useApp } from "../lib/store";
 import { Button, Sheet } from "./ui";
 
@@ -22,6 +23,7 @@ export function CaptureHost() {
     void saveFile(me.id, p.kind, p.target, file);
   };
   const close = () => setCapture({ sheet: null });
+  useBackClose(!!sheet, close);
   async function saveSheet() {
     if (!sheet || !me || saving) return;
     if (sheet.kind === "memo" && !sheet.text.trim()) return setError("메모를 적어 주세요.");

@@ -15,6 +15,7 @@ import { Consent } from "./screens/Consent";
 import { Install } from "./screens/Install";
 import { Cards, Interpret } from "./screens/Interpret";
 import { Login } from "./screens/Login";
+import { Guide } from "./screens/Guide";
 import { Home, MatesSheet } from "./screens/Home";
 import { Notices } from "./screens/Notices";
 import { Record } from "./screens/Record";
@@ -25,6 +26,9 @@ import { Plan, RouteMapFull } from "./screens/Plan";
 import { OfficialMapView } from "./components/OfficialMap";
 import { EditItem } from "./screens/EditItem";
 import { Brief } from "./screens/Brief";
+import { BoothRecord, openRecords } from "./screens/BoothRecord";
+import { useVisitNow } from "./lib/visit";
+import { closeTop } from "./lib/back";
 import { APP_NEWS, APP_VERSION } from "./version";
 
 export type Updates = ReturnType<typeof useUpdates>;
@@ -215,6 +219,11 @@ function Shell() {
         skip.current = false;
         return;
       }
+      if (closeTop()) {
+        // Only the sheet on top closed: put back the history entry this press used up.
+        history.pushState(pushed.current ? { overlay: true } : { guard: true }, "");
+        return;
+      }
       if (pushed.current) {
         pushed.current = false;
         setOverlay(null);
@@ -277,6 +286,8 @@ function Shell() {
     }),
     [tab, mapFocus, planView, recordTarget, shareStatus],
   );
+
+  const visit = useVisitNow(); // "+기록" while the team is at a booth goes straight to that booth's records
 
   const unread = (news?.notices ?? []).filter((n) => !n.acked).length;
   const fixedMap = tab === "plan" || tab === "home"; // tabs whose wide layout holds the map still
@@ -347,7 +358,7 @@ function Shell() {
                 <li key={t.id} className="flex items-center justify-center">
                   {/* The main action, kept inside the bar: a raised orange tile, never over the page. */}
                   <button
-                    onClick={() => nav.record()}
+                    onClick={() => (visit && tab !== "record" ? openRecords(nav, visit.item) : nav.record())}
                     className={`flex h-[52px] w-[64px] flex-col items-center justify-center gap-[3px] rounded-[18px] font-bold shadow-[0_8px_18px_-10px_rgba(255,122,47,0.95),inset_0_1px_0_rgba(255,255,255,0.35)] ${tab === t.id ? "bg-night text-ember" : "bg-gradient-to-b from-[#ff8a45] to-ember text-white"}`}
                     aria-current={tab === t.id ? "page" : undefined}
                   >
@@ -379,12 +390,14 @@ function Shell() {
       {overlay?.kind === "notices" && <Notices onClose={close} />}
       {overlay?.kind === "sos" && <Sos onClose={close} />}
       {overlay?.kind === "settings" && <Settings onClose={close} update={up} />}
+      {overlay?.kind === "guide" && <Guide onClose={close} />}
       {overlay?.kind === "company" && <CompanySheet id={overlay.id} onClose={close} />}
       {overlay?.kind === "mates" && <MatesSheet onClose={close} focus={overlay.focus} />}
       {overlay?.kind === "amenities" && <Amenities onClose={close} at={overlay.at} />}
       {overlay?.kind === "routeMap" && <RouteMapFull date={overlay.date} onClose={close} />}
       {overlay?.kind === "officialMap" && <OfficialMapView key={overlay.id} id={overlay.id} onClose={close} />}
       {overlay?.kind === "editItem" && <EditItem id={overlay.id} date={overlay.date} visit={overlay.visit} arrive={overlay.arrive} onClose={close} />}
+      {overlay?.kind === "booth" && <BoothRecord key={overlay.id} id={overlay.id} onClose={close} />}
       {overlay?.kind === "brief" && <Brief date={overlay.date} onClose={close} />}
     </NavCtx.Provider>
   );

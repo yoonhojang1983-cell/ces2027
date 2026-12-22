@@ -7,6 +7,7 @@ import { changeText } from "../lib/edits";
 import { allCompanies, boothOf } from "../lib/plan";
 import { loadExhibitors, norm, onExhibitors, searchExhibitors, type ExHit, type ExPack } from "../lib/exhibitors";
 import { useChecks } from "../lib/checkins";
+import { useNav } from "../lib/nav";
 import { useApp } from "../lib/store";
 import { useVisitNow } from "../lib/visit";
 import { hhmm, lvNow, toMinutes } from "../lib/time";
@@ -25,6 +26,7 @@ function split(place: string) {
 export function EditItem({ id, date, visit, arrive, onClose }: { id?: string; date: string; visit?: boolean; arrive?: boolean; onClose: () => void }) {
   const { seed, planSeed, me, editPlan, memberName } = useApp();
   const { check } = useChecks();
+  const nav = useNav();
   const open = useVisitNow();
   const item = id ? seed?.schedule.find((s) => s.id === id) : undefined;
   const planned = id ? planSeed?.schedule.find((s) => s.id === id) : undefined;
@@ -117,8 +119,8 @@ export function EditItem({ id, date, visit, arrive, onClose }: { id?: string; da
         const before = open && open.item.id !== sid ? open.item : undefined;
         if (before) await check(before, "leave");
         await check({ id: sid, date, team: me!.team, start, minutes, kind: "방문", title: title.trim(), place, note: note.trim() }, "arrive");
-        toast(`${before ? `${before.title} 방문을 마치고 ` : ""}${title.trim()} 도착을 ${team}에 알렸어요. 기록은 이 부스로 들어가요.`);
-        onClose();
+        toast(`${before ? `${before.title} 방문을 마치고 ` : ""}${title.trim()} 도착을 ${team}에 알렸어요.`);
+        nav.open({ kind: "booth", id: sid }); // straight on to its records
         return;
       }
       toast(extra.reset ? "계획대로 되돌렸어요." : extra.deleted ? `일정을 취소했어요. ${team} 모두에게 보여요.` : isVisit ? "방문을 추가했어요. 회의 브리핑에도 들어가요." : `${team} 모두의 일정에 반영했어요.`);

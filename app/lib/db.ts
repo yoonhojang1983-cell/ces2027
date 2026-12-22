@@ -56,6 +56,15 @@ class AppDB extends Dexie {
 
 export const db = new AppDB();
 
+/** A visit's records: made on its schedule item, or on its company without naming any visit. Without a
+ *  schedule item, everything of the company. */
+export function belongsTo(c: Pick<Capture, "scheduleId" | "companyId" | "deletedAt">, t: { scheduleId?: string; companyId?: string }) {
+  if (c.deletedAt) return false;
+  const company = !!t.companyId && c.companyId === t.companyId;
+  if (t.companyId && c.companyId && !company) return false; // moved to another company afterwards
+  return t.scheduleId ? c.scheduleId === t.scheduleId || (!c.scheduleId && company) : company;
+}
+
 export async function getKv<T>(key: string, fallback: T): Promise<T> {
   const row = await db.kv.get(key);
   return row ? (row.value as T) : fallback;

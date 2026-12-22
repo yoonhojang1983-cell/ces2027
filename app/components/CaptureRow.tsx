@@ -2,7 +2,7 @@
 // The company and schedule item are already known, so nothing is asked twice. The inputs and the sheet
 // live in CaptureHost, so this row can disappear (visit ended) without losing what is being recorded.
 import { openSheet, pick, useCapture, type Target } from "../lib/capture";
-import { db, type CaptureKind } from "../lib/db";
+import { belongsTo, db, type Capture, type CaptureKind } from "../lib/db";
 import { useLiveQuery } from "../lib/live";
 import { Icon } from "./Icon";
 
@@ -13,25 +13,24 @@ const ITEMS: { kind: CaptureKind; label: string; icon: string }[] = [
   { kind: "tiro", label: "녹음 링크", icon: "mic" },
 ];
 
-/** How many records this phone holds for the visit (or, without a schedule item, the company). */
-export function useRecordCount(t: Target) {
-  return (
-    useLiveQuery(
-      () =>
-        db.captures
-          .filter((c) => !c.deletedAt && (t.scheduleId ? c.scheduleId === t.scheduleId : !!t.companyId && c.companyId === t.companyId))
-          .count(),
-      [t.scheduleId, t.companyId],
-    ) ?? 0
-  );
+/** The records this phone holds for the target, newest first. */
+export function useRecords(t: Target): Capture[] {
+  return useLiveQuery(() => db.captures.orderBy("createdAt").reverse().filter((c) => belongsTo(c, t)).toArray(), [t.scheduleId, t.companyId]) ?? [];
 }
 
-export function CaptureRow({ target, big }: { target: Target; big?: boolean }) {
+/** A count for any target from one read of the stored records (for lists with many rows). */
+export function useRecordCounter() {
+  const all = useLiveQuery(() => db.captures.toArray().then((r) => r.map(({ scheduleId, companyId, deletedAt }) => ({ scheduleId, companyId, deletedAt }))), []) ?? [];
+  return (t: Target) => all.filter((c) => belongsTo(c, t)).length;
+}
+
+/** onList: opens the list of these records (the count becomes a link). noCount: the screen lists them itself. */
+export function CaptureRow({ target, big, onList, noCount }: { target: Target; big?: boolean; onList?: () => void; noCount?: boolean }) {
   const { busy } = useCapture();
-  const count = useRecordCount(target);
+  const count = useRecords(target).length;
   const tap = (k: CaptureKind) => (k === "photo" || k === "card" ? pick(k, target, "camera") : openSheet(k as "memo" | "tiro", target));
   const who = target.companyName ? `${target.companyName} · ` : "";
-  const counted = !!(target.scheduleId || target.companyId);
+  const counted = !noCount && !!(target.scheduleId || target.companyId);
 
   return (
     <div>
@@ -49,12 +48,18 @@ export function CaptureRow({ target, big }: { target: Target; big?: boolean }) {
             }
           >
             <Icon name={it.icon} size={big ? 24 : 15} />
-            <span className={`whitespace-nowrap ${big ? "text-[0.98rem] text-ink" : ""}`}>{it.label}</span>
+            <span className={`whitespace-nowrap ${big ? "text-[0.92rem] tracking-tight text-ink" : ""}`}>{it.label}</span>
           </button>
         ))}
       </div>
       <div className={`flex flex-wrap items-center justify-between gap-x-2 ${big ? "mt-2" : "mt-1.5"} text-[0.88rem] text-muted`}>
-        <span>{busy ? "저장하는 중…" : counted && count ? `이 휴대폰에 남긴 ${target.scheduleId ? "방문" : "기업"} 기록 ${count}건` : "사진·명함은 누르면 바로 카메라가 열려요"}</span>
+        {!busy && onList && count ? (
+          <button onClick={onList} className="min-h-[2.75rem] rounded-xl font-bold text-navy underline underline-offset-4">
+            남긴 기록 <span className="num">{count}</span>건 보기
+          </button>
+        ) : (
+          <span>{busy ? "저장하는 중…" : counted && count ? `이 기기에 남긴 ${target.scheduleId ? "방문" : "기업"} 기록 ${count}건` : "사진·명함은 누르면 바로 카메라가 열려요"}</span>
+        )}
         <span className="flex shrink-0">
           <button onClick={() => pick("photo", target, "album")} disabled={busy} className="min-h-[2.75rem] rounded-xl px-2 font-bold text-navy disabled:opacity-50">
             앨범 사진

@@ -15,6 +15,7 @@ import type { Company } from "../lib/types";
 import { useApp } from "../lib/store";
 import { hhmm, lvNow } from "../lib/time";
 import { useWakeLock } from "../lib/wake";
+import { openRecords } from "./BoothRecord";
 
 type View = { x: number; y: number; w: number; h: number };
 
@@ -695,7 +696,7 @@ export function MapView({ date }: { date?: string } = {}) {
             <div className="mt-3 grid grid-cols-2 gap-2">
               {ord ? (
                 !today?.live ? null : !arr ? (
-                  <Button tone="ember" onClick={() => void check(ord.item, "arrive")}>
+                  <Button tone="ember" onClick={() => void check(ord.item, "arrive").then(() => openRecords(nav, ord.item), () => toast("도착을 저장하지 못했어요. 한 번 더 눌러 주세요."))}>
                     도착 체크인
                   </Button>
                 ) : !arr.left ? (
@@ -730,7 +731,7 @@ export function MapView({ date }: { date?: string } = {}) {
             </div>
             <div className="mt-3 border-t border-line pt-3">
               <p className="m-0 mb-2 text-[0.95rem] font-bold">이 부스 기록</p>
-              <CaptureRow target={{ companyId: who?.id, companyName: who?.name ?? (name || `부스 ${num}`), scheduleId: ord?.item.id }} />
+              <CaptureRow target={{ companyId: who?.id, companyName: who?.name ?? (name || `부스 ${num}`), scheduleId: ord?.item.id }} onList={ord && (() => nav.open({ kind: "booth", id: ord.item.id }))} />
             </div>
           </section>
         );

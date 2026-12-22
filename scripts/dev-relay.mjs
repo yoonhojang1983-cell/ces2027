@@ -125,7 +125,8 @@ export function memoryStore(seedPath) {
 
 export function devRelay() {
   const root = process.cwd();
-  const seedPath = join(root, "..", "private", "seed.json");
+  // CES_SEED: another seed file, e.g. the invented one the tutorial video is recorded with.
+  const seedPath = process.env.CES_SEED || join(root, "..", "private", "seed.json");
   let relay = null;
   const get = () => {
     if (!relay) relay = loadCore(root)(memoryStore(seedPath), { dev: true });

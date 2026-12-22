@@ -94,7 +94,7 @@ export function Record({ shared }: { shared?: { url?: string; text?: string; tit
   );
 }
 
-function MoreForm({ kind, target, member, onDone }: { kind: "doc" | "video"; target: Target; member: string; onDone: () => void }) {
+export function MoreForm({ kind, target, member, onDone }: { kind: "doc" | "video"; target: Target; member: string; onDone: () => void }) {
   const pickRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [memo, setMemo] = useState("");

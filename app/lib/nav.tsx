@@ -9,12 +9,14 @@ export type Overlay =
   | { kind: "notices" }
   | { kind: "sos" }
   | { kind: "settings" }
+  | { kind: "guide" } // the how-to film
   | { kind: "company"; id: string }
   | { kind: "mates"; focus?: string }
   | { kind: "amenities"; at?: import("./route").StopKey }
   | { kind: "routeMap"; date: string }
   | { kind: "editItem"; id?: string; date: string; visit?: boolean; arrive?: boolean }
   | { kind: "officialMap"; id: string }
+  | { kind: "booth"; id: string } // the records of one visit (a schedule item)
   | { kind: "brief"; date: string }
   | null;
 

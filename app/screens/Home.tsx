@@ -20,6 +20,8 @@ import { useWakeLock } from "../lib/wake";
 import { CHECK_KINDS, useChecks, useTeamArrival } from "../lib/checkins";
 import { useVisitNow } from "../lib/visit";
 import { CaptureRow } from "../components/CaptureRow";
+import { eul } from "../lib/josa";
+import { guideSeen } from "./Guide";
 import { RescoreSection } from "./Rescore";
 
 const VISIT = new Set(["방문", "필수", "투어"]);
@@ -154,7 +156,7 @@ function Field({ day }: { day: Day }) {
         void (s.edited ? editPlan({ schedule: s.id, date: s.date, start: s.start, minutes: s.minutes, kind: s.kind, title: s.title, place: s.place, note: s.note }) : editPlan({ schedule: s.id, reset: true }))
           .then(() => toast("일정을 되돌렸어요."))
           .catch(() => toast("되돌리지 못했어요. 일정 탭의 [고치기]에서 되돌려 주세요."));
-      toast(`${s.title}을(를) 일정에서 뺐어요. 다음 일정으로 넘어가요.`, undo);
+      toast(`${eul(s.title)} 일정에서 뺐어요. 다음 일정으로 넘어가요.`, undo);
     } catch {
       toast("일정에서 빼지 못했어요. 한 번 더 눌러 주세요.");
     } finally {
@@ -296,7 +298,7 @@ function Field({ day }: { day: Day }) {
                     </p>
                   )}
                   <div className="mt-4">
-                    <CaptureRow big target={{ companyId: company?.id, companyName: company?.name ?? main.title, scheduleId: main.id }} />
+                    <CaptureRow big target={{ companyId: company?.id, companyName: company?.name ?? main.title, scheduleId: main.id }} onList={() => nav.open({ kind: "booth", id: main.id })} />
                   </div>
                   <Button big className="mt-3 w-full" onClick={() => check(main, "leave")}>
                     {hasNext ? "방문 끝 → 다음" : "방문 끝"}
@@ -329,6 +331,18 @@ function Field({ day }: { day: Day }) {
           <p className={`m-0 rounded-2xl px-4 py-3 font-bold ${left <= 30 ? "bg-[#fde8e6] text-alert" : "bg-white"}`}>
             퇴근 셔틀 막차 <span className="num">{hhmm(lastShuttle(v.date))}</span>까지 {spanText(left)}
           </p>
+        )}
+
+        {!guideSeen() && (
+          <button onClick={() => nav.open({ kind: "guide" })} className="flex min-h-[3.6rem] items-center gap-3 rounded-[20px] bg-white px-4 text-left card-edge">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-night text-white">
+              <Icon name="play" size={20} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <b className="block">사용 방법 영상</b>
+              <span className="block text-[0.88rem] text-muted">1분 30초면 쓰는 법을 모두 볼 수 있어요. 한 번 보면 [설정]으로 옮겨져요</span>
+            </span>
+          </button>
         )}
 
         <DayStrip day={day} active={headIdx} />

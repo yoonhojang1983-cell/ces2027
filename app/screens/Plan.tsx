@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { createPortal } from "react-dom";
 import { CityMap } from "../components/CityMap";
 import { Icon } from "../components/Icon";
-import { CaptureRow } from "../components/CaptureRow";
 import { toast } from "../components/ui";
 import { art, stopIndexFor, useClock, VENUE_ART, venueLogo } from "../lib/day";
 import { legOf, legSteps, legText, placeStops } from "../lib/geo";
@@ -14,9 +13,12 @@ import { boothOf, boothOrder, companyForItem, daySchedule, endOf, focusDate, tri
 import { dayStops, googleDayUrl, googleGoUrl, stopInfo, stopOfText, textOf, walking, type Stop, type StopKey } from "../lib/route";
 import { useApp } from "../lib/store";
 import { dow, hhmm, lvNow, toMinutes } from "../lib/time";
-import type { ScheduleItem } from "../lib/types";
+import type { Company, ScheduleItem } from "../lib/types";
 import { CHECK_KINDS, useChecks, useTeamArrival } from "../lib/checkins";
 import { changeText } from "../lib/edits";
+import { useVisitNow } from "../lib/visit";
+import { useRecordCounter } from "../components/CaptureRow";
+import { BoothRecordKey, openRecords, targetOf } from "./BoothRecord";
 import { MapView } from "./MapView";
 
 const VIEWS: [PlanView, string, string][] = [
@@ -284,6 +286,9 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
   const { checks, check, undo } = useChecks();
   const arrival = useTeamArrival(checks);
   const { memberName, me, base } = useApp();
+  const count = useRecordCounter();
+  const visitNow = useVisitNow(); // the latest arrival: an earlier visit nobody closed is no longer "here"
+  const records = (s: ScheduleItem, c?: Company) => count(targetOf(s, c));
   return (
     <ol className="gut m-0 flex list-none flex-col gap-3 pt-4 lg:px-0">
       {groups.map((g, gi) => {
@@ -445,7 +450,7 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
                             </button>
                           )
                         ) : (
-                          <button onClick={() => check(s, "arrive")} className="btn-ember inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[0.86rem] font-bold" aria-label={`${s.title} 도착 체크인`}>
+                          <button onClick={() => void check(s, "arrive").then(() => openRecords(nav, s), () => toast("도착을 저장하지 못했어요. 한 번 더 눌러 주세요."))} className="btn-ember inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[0.86rem] font-bold" aria-label={`${s.title} 도착 체크인`}>
                             <Icon name="flag" size={15} /> 도착 체크인
                           </button>
                         ))}
@@ -480,10 +485,10 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
                         <div className="flex gap-2 py-3">{body}</div>
                       )}
                       {onMap}
-                      {/* While the team is at this place, its records are one tap away. */}
-                      {canCheck && arr && !arr.left && (
+                      {/* The check-in opened the booth's records; from then on they are one tap away here. */}
+                      {canCheck && (arr || records(s, c) > 0) && (
                         <div className="mb-3.5 sm:ml-[3.9rem]">
-                          <CaptureRow target={{ companyId: c?.id, companyName: c?.name ?? s.title, scheduleId: s.id }} />
+                          <BoothRecordKey item={s} n={records(s, c)} open={s.id === visitNow?.item.id} />
                         </div>
                       )}
                     </li>
