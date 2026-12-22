@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Icon } from "../components/Icon";
 import { boothId, boothPlanUrl } from "../components/CesLinks";
 import { Button, Empty, Pill, Section, Sheet } from "../components/ui";
-import { useNav } from "../lib/nav";
+import { useKept, useNav } from "../lib/nav";
 import { allCompanies } from "../lib/plan";
 import { useApp } from "../lib/store";
 import type { Company, CompanyLinks } from "../lib/types";
@@ -65,8 +65,8 @@ const dayNo = (d?: string) => (d ? Number(d.split("/")[1]) || 99 : 99);
 export function Companies() {
   const { seed, me } = useApp();
   const nav = useNav();
-  const [q, setQ] = useState("");
-  const [f, setF] = useState<(typeof FILTERS)[number][0]>("all");
+  const [q, setQ] = useKept("q", "");
+  const [f, setF] = useKept<(typeof FILTERS)[number][0]>("f", "all");
   const list = useMemo(() => {
     if (!seed) return [];
     const k = q.trim().toLowerCase();
@@ -176,8 +176,8 @@ export function CompanySheet({ id, onClose }: { id: string; onClose: () => void 
       </Section>
       {(hasMedia(c.links) || boothId(c.booth)) && <LinksList l={c.links ?? {}} booth={boothId(c.booth)} />}
       <div className="grid grid-cols-2 gap-3">
-        <Button onClick={() => { onClose(); nav.showOnMap(c.booth); }}>지도에서 보기</Button>
-        <Button onClick={() => { onClose(); nav.record(c.id); }}>이 기업 기록</Button>
+        <Button onClick={() => nav.showOnMap(c.booth)}>지도에서 보기</Button>
+        <Button onClick={() => nav.record(c.id)}>이 기업 기록</Button>
         <Button tone="secondary" className="col-span-2" onClick={() => nav.open({ kind: "cards" })}>
           질문 카드 열기
         </Button>

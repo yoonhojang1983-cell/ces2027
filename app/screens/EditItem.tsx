@@ -120,7 +120,7 @@ export function EditItem({ id, date, visit, arrive, onClose }: { id?: string; da
         if (before) await check(before, "leave");
         await check({ id: sid, date, team: me!.team, start, minutes, kind: "방문", title: title.trim(), place, note: note.trim() }, "arrive");
         toast(`${before ? `${before.title} 방문을 마치고 ` : ""}${title.trim()} 도착을 ${team}에 알렸어요.`);
-        nav.open({ kind: "booth", id: sid }); // straight on to its records
+        nav.open({ kind: "booth", id: sid }, "editItem"); // straight on to its records
         return;
       }
       toast(extra.reset ? "계획대로 되돌렸어요." : extra.deleted ? `일정을 취소했어요. ${team} 모두에게 보여요.` : isVisit ? "방문을 추가했어요. 회의 브리핑에도 들어가요." : `${team} 모두의 일정에 반영했어요.`);

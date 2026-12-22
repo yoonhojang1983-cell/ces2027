@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../components/Icon";
 import { Button, Sheet } from "../components/ui";
+import { useBackClose } from "../lib/back";
 import { teamArrival, useChecks } from "../lib/checkins";
 import { db } from "../lib/db";
 import { evalKey, FACTORS, gradeOf, NOTE_MAX, saveEval, totalOf, useEvals } from "../lib/evals";
@@ -136,6 +137,7 @@ export function RescoreSection({ date }: { date: string }) {
 }
 
 export function RescoreSheet({ team, company, booth, date, saved, current, draft, readOnly, onClose }: { team: string; company: Company; booth?: string; date: string; saved?: EvalRow; current?: EvalRow; draft?: EvalRow; readOnly: boolean; onClose: () => void }) {
+  useBackClose(true, onClose);
   const { me, memberName } = useApp();
   const pre = company.pre;
   // The pre-trip score where it is a whole point (a half is left to the meeting).

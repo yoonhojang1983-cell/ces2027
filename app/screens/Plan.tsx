@@ -4,11 +4,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { createPortal } from "react-dom";
 import { CityMap } from "../components/CityMap";
 import { Icon } from "../components/Icon";
-import { toast } from "../components/ui";
+import { BackKey, toast } from "../components/ui";
 import { art, stopIndexFor, useClock, VENUE_ART, venueLogo } from "../lib/day";
 import { legOf, legSteps, legText, placeStops } from "../lib/geo";
 import { toLatLng } from "../lib/plan";
-import { useNav, type PlanView } from "../lib/nav";
+import { useKept, useNav, type PlanView } from "../lib/nav";
 import { boothOf, boothOrder, companyForItem, daySchedule, endOf, focusDate, tripDates } from "../lib/plan";
 import { dayStops, googleDayUrl, googleGoUrl, stopInfo, stopOfText, textOf, walking, type Stop, type StopKey } from "../lib/route";
 import { useApp } from "../lib/store";
@@ -53,7 +53,7 @@ export function Plan() {
   const clock = useClock();
   const dates = useMemo(() => (seed ? tripDates(seed) : []), [seed]);
   const focus = seed ? focusDate(seed, clock.date, clock.year) : null;
-  const [date, setDate] = useState<string | null>(null);
+  const [date, setDate] = useKept<string | null>("date", null);
   const d = date ?? focus?.date ?? dates[0];
   const isToday = !!focus && !focus.preview && d === focus.date;
   const [hang, setHang] = useState<HTMLElement | null>(null);
@@ -848,8 +848,9 @@ export function RouteMapFull({ date, onClose }: { date: string; onClose: () => v
   const finePointer = typeof matchMedia !== "undefined" && matchMedia("(pointer: fine)").matches;
   return (
     <div ref={shell} className="map-full fixed inset-0 z-40 flex flex-col bg-night text-white" role="dialog" aria-modal="true" aria-label={`${date} 동선 지도`}>
-      <header className="safe-top flex items-center justify-between gap-3 px-4 py-2">
-        <div className="min-w-0">
+      <header className="safe-top flex items-center gap-1 px-2 py-2">
+        <BackKey />
+        <div className="min-w-0 flex-1">
           <h1 ref={head} tabIndex={-1} className="m-0 text-[1.15rem] font-bold outline-none">
             {date} ({dow(date)}) {me.team}조 동선
           </h1>

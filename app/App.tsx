@@ -3,7 +3,8 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import { useRegisterSW } from "virtual:pwa-register/react";
 import { CaptureHost } from "./components/CaptureHost";
 import { Icon } from "./components/Icon";
-import { toast, ToastHost } from "./components/ui";
+import { BackKey, toast, ToastHost } from "./components/ui";
+import { backTo, startBack, step, steps, whenStill } from "./lib/back";
 import { openedAsApp } from "./lib/install";
 import { haptic, installTapHaptics, setHaptics } from "./lib/haptic";
 import { installAutoFullscreen } from "./lib/wake";
@@ -28,7 +29,6 @@ import { EditItem } from "./screens/EditItem";
 import { Brief } from "./screens/Brief";
 import { BoothRecord, openRecords } from "./screens/BoothRecord";
 import { useVisitNow } from "./lib/visit";
-import { closeTop } from "./lib/back";
 import { APP_NEWS, APP_VERSION } from "./version";
 
 export type Updates = ReturnType<typeof useUpdates>;
@@ -74,6 +74,18 @@ function Gate() {
   if (!settings.shareAsked) return <Consent />;
   return <Shell />;
 }
+
+interface Place {
+  tab: Tab;
+  overlay: Overlay;
+  planView: PlanView;
+  mapFocus: Nav["mapFocus"];
+  recordTarget: Nav["recordTarget"];
+  y: number; // how far down the tab was scrolled when it was left
+  base: number; // how many steps lie under the first open sheet
+  mem: Nav["mem"];
+}
+const HOME: Place = { tab: "home", overlay: null, planView: "route", mapFocus: null, recordTarget: null, y: 0, base: 0, mem: {} };
 
 const TABS: { id: Tab; label: string; icon: string }[] = [
   { id: "home", label: "홈", icon: "home" },
@@ -176,77 +188,66 @@ function HeadButton({ icon, label, onClick, badge = 0, aria }: { icon: string; l
 
 function Shell() {
   const { news, sync, online } = useApp();
-  const [tab, setTab] = useState<Tab>("home");
-  // A new tab starts at its top (a screen that scrolls itself does so later, in its own effect).
+  // Where the user is. Every move is one step that "back" undoes, so a place is kept whole.
+  const [place, setPlace] = useState<Place>(HOME);
+  const now = useRef(place); // the same, readable at once
+  const { tab, overlay, planView, mapFocus, recordTarget } = place;
+  const show = useCallback((p: Place) => setPlace((now.current = p)), []);
+  /** Go on to another place. `replace` (asked at the moment of moving): the screen left behind is done with, back skips it. */
+  const go = useCallback(
+    (to: Partial<Place>, replace?: (from: Place) => boolean) =>
+      whenStill(() => {
+        const from = { ...now.current, y: window.scrollY };
+        const next = { ...from, y: 0, ...to };
+        if (next.overlay && !from.overlay) next.base = steps();
+        if (next.tab !== from.tab) next.mem = {}; // a tab opened anew starts fresh; back finds it as it was
+        if (!steps() || !replace?.(from)) step(() => show(from));
+        show(next);
+      }),
+    [show],
+  );
+  /** Home is the first screen: going there forgets the way so far. */
+  const goHome = useCallback(
+    () =>
+      whenStill(() => {
+        const keep = now.current.planView;
+        backTo(0, () => show({ ...HOME, mem: {}, planView: keep }));
+      }),
+    [show],
+  );
+  /** Closes the sheet, and any sheet it was opened from, back to the tab underneath. */
+  const close = useCallback(
+    () =>
+      whenStill(() => {
+        const p = now.current;
+        if (!p.overlay) return;
+        if (steps() > p.base) backTo(p.base);
+        else show({ ...p, overlay: null });
+      }),
+    [show],
+  );
+  // A new tab starts at its top; going back returns to where the tab was left.
+  // (A screen that scrolls itself does so later, in its own effect.)
   useLayoutEffect(() => {
-    window.scrollTo(0, 0);
+    const y = now.current.y;
+    window.scrollTo(0, y);
+    if (!y || window.scrollY > y - 2) return;
+    const id = setTimeout(() => window.scrollTo(0, y), 120); // lists read from the device come a moment later
+    return () => clearTimeout(id);
   }, [tab]);
-  const [planView, setPlanView] = useState<PlanView>("route");
-  const [overlay, setOverlay] = useState<Overlay>(null);
-  const [mapFocus, setMapFocus] = useState<Nav["mapFocus"]>(null);
-  const [recordTarget, setRecordTarget] = useState<Nav["recordTarget"]>(null);
   const shareStatus = useLocationShare();
   const up = useContext(UpdateCtx)!;
 
-  // The phone's back button: closes an open sheet, then returns to Home, and leaves the app only when
-  // pressed twice within two seconds on Home. A "guard" history entry sits on top of the page for this.
-  const pushed = useRef(false);
-  const skip = useRef(false);
-  const lastBack = useRef(0);
-  const tabRef = useRef(tab);
-  tabRef.current = tab;
+  // Back on the first screen leaves the app only when pressed twice within two seconds.
+  useEffect(() => {
+    history.scrollRestoration = "manual";
+    return startBack(now, () => toast("뒤로 가기를 한 번 더 누르면 앱이 닫혀요."));
+  }, []);
   // The menu position of the tab shown before this one (for the slide direction).
   // Worked out once per tab change, so a re-render mid-slide never changes its direction.
   const pos = (x: Tab) => TABS.findIndex((t) => t.id === x);
   const [slide, setSlide] = useState({ tab, first: true, dx: 0 });
   if (slide.tab !== tab) setSlide({ tab, first: false, dx: Math.sign(pos(tab) - pos(slide.tab)) });
-  useEffect(() => {
-    if (overlay && !pushed.current) {
-      history.pushState({ overlay: true }, "");
-      pushed.current = true;
-    } else if (!overlay && pushed.current) {
-      pushed.current = false;
-      if (history.state?.overlay) {
-        skip.current = true; // this back() only removes the sheet's entry
-        history.back();
-      }
-    }
-  }, [overlay]);
-  useEffect(() => {
-    if (!history.state?.guard && !history.state?.overlay) history.pushState({ guard: true }, "");
-    const pop = () => {
-      if (skip.current) {
-        skip.current = false;
-        return;
-      }
-      if (closeTop()) {
-        // Only the sheet on top closed: put back the history entry this press used up.
-        history.pushState(pushed.current ? { overlay: true } : { guard: true }, "");
-        return;
-      }
-      if (pushed.current) {
-        pushed.current = false;
-        setOverlay(null);
-        return;
-      }
-      if (tabRef.current !== "home") {
-        setTab("home");
-        history.pushState({ guard: true }, "");
-        return;
-      }
-      const now = Date.now();
-      if (now - lastBack.current < 2000) {
-        history.back();
-        return;
-      }
-      lastBack.current = now;
-      toast("뒤로 가기를 한 번 더 누르면 앱이 닫혀요.");
-      history.pushState({ guard: true }, "");
-    };
-    window.addEventListener("popstate", pop);
-    return () => window.removeEventListener("popstate", pop);
-  }, []);
-
   // Links shared from other apps (Tiro "공유") arrive as ?share=1&url=…
   const shared = useMemo(() => {
     const p = new URLSearchParams(location.search);
@@ -256,42 +257,38 @@ function Shell() {
     return { url, text: text.replace(url, "").trim(), title: p.get("title") ?? "" };
   }, []);
   useEffect(() => {
-    if (shared) {
-      setTab("record");
-      history.replaceState(history.state, "", `${import.meta.env.BASE_URL}?app=1`);
-    }
-  }, [shared]);
+    if (!shared || !new URLSearchParams(location.search).has("share")) return;
+    history.replaceState(history.state, "", `${import.meta.env.BASE_URL}?app=1`);
+    go({ tab: "record" });
+  }, [shared, go]);
 
   const nav: Nav = useMemo(
     () => ({
       tab,
-      setTab,
-      open: setOverlay,
-      showOnMap: (booth, hall) => {
-        setOverlay(null);
-        setMapFocus({ booth, hall });
-        setPlanView("booth");
-        setTab("plan");
+      setTab: (t) => {
+        if (t === "home") goHome();
+        else if (t !== now.current.tab || now.current.overlay) go({ tab: t, overlay: null });
       },
+      open: (overlay, instead) => go({ overlay }, (from) => !!instead && from.overlay?.kind === instead),
+      showOnMap: (booth, hall) => go({ tab: "plan", overlay: null, planView: "booth", mapFocus: { booth, hall } }),
       record: (companyId, scheduleId) => {
-        setOverlay(null);
-        setRecordTarget({ companyId, scheduleId });
-        setTab("record");
+        const to = { tab: "record" as const, overlay: null, recordTarget: { companyId, scheduleId } };
+        go(to, (from) => from.tab === "record" && !from.overlay); // choosing again on the same screen is no step
       },
       mapFocus,
       planView,
-      setPlanView,
+      setPlanView: (planView) => whenStill(() => show({ ...now.current, planView })),
       recordTarget,
       shareStatus,
+      mem: place.mem,
     }),
-    [tab, mapFocus, planView, recordTarget, shareStatus],
+    [tab, mapFocus, planView, recordTarget, shareStatus, place.mem, go, goHome, show],
   );
 
   const visit = useVisitNow(); // "+기록" while the team is at a booth goes straight to that booth's records
 
   const unread = (news?.notices ?? []).filter((n) => !n.acked).length;
   const fixedMap = tab === "plan" || tab === "home"; // tabs whose wide layout holds the map still
-  const close = () => setOverlay(null);
 
   return (
     <NavCtx.Provider value={nav}>
@@ -299,22 +296,25 @@ function Shell() {
         <header className="safe-top sticky top-0 z-30 bg-night/[0.97] text-white backdrop-blur-md">
           {/* Fixed pixel sizes: the bar must fit a 360px phone at every text size. */}
           <div className="gut flex h-[60px] items-center gap-0.5">
-            <button onClick={() => setTab("home")} className="mr-auto flex h-[48px] min-w-0 flex-col items-start justify-center gap-[6px] px-1 leading-none md:flex-row md:items-center md:gap-3" aria-label="홈으로">
+            {/* Home is the first screen; everywhere else the way back stands first (on a narrow phone, in the logo's place). */}
+            {tab !== "home" && <BackKey className="-ml-1.5" />}
+            <button onClick={goHome} className={`flex h-[48px] min-w-0 flex-col items-start justify-center gap-[6px] px-1 leading-none md:flex-row md:items-center md:gap-3 ${tab === "home" ? "" : "max-[439px]:hidden"}`} aria-label="홈으로">
               {/* Official CES logo, unmodified; the year and place sit apart from it, not locked up with it. */}
               <img src={`${import.meta.env.BASE_URL}brand/ces-white.webp`} alt="CES" width={62} height={20} className="h-[18px] w-auto md:h-[20px]" />
               <span className="hidden h-6 w-px bg-white/15 md:block" aria-hidden />
-              <span className="num whitespace-nowrap text-[12px] font-semibold tracking-wide text-sky md:text-[13px]">
+              <span className={`num whitespace-nowrap text-[12px] font-semibold tracking-wide text-sky md:text-[13px] ${tab === "home" ? "" : "max-md:hidden"}`}>
                 <span className="max-[379px]:hidden">2027 · </span>1.6–1.9<span className="hidden font-medium text-white/55 md:inline"> · Las Vegas</span>
               </span>
             </button>
-            <HeadButton icon="play" label="사용법" aria="사용 방법 영상" onClick={() => setOverlay({ kind: "guide" })} />
-            <HeadButton icon="translate" label="통역" onClick={() => setOverlay({ kind: "interpret" })} />
-            <HeadButton icon="message" label="공지" badge={unread} onClick={() => setOverlay({ kind: "notices" })} aria={unread ? `공지, 확인 안 한 공지 ${unread}개` : "공지"} />
-            <HeadButton icon="gear" label="설정" onClick={() => setOverlay({ kind: "settings" })} />
+            <span className="mr-auto" />
+            <HeadButton icon="play" label="사용법" aria="사용 방법 영상" onClick={() => nav.open({ kind: "guide" })} />
+            <HeadButton icon="translate" label="통역" onClick={() => nav.open({ kind: "interpret" })} />
+            <HeadButton icon="message" label="공지" badge={unread} onClick={() => nav.open({ kind: "notices" })} aria={unread ? `공지, 확인 안 한 공지 ${unread}개` : "공지"} />
+            <HeadButton icon="gear" label="설정" onClick={() => nav.open({ kind: "settings" })} />
             <button
               onClick={() => {
                 haptic("warn");
-                setOverlay({ kind: "sos" });
+                nav.open({ kind: "sos" });
               }}
               className="ml-1 flex h-[44px] shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full bg-gradient-to-b from-[#ef4a4f] to-[#c42a1e] px-2.5 text-white md:px-3.5 shadow-[0_6px_16px_-6px_rgba(239,74,79,0.9)] ring-1 ring-white/25"
               aria-label="SOS 긴급 연락"
@@ -370,7 +370,7 @@ function Shell() {
               ) : (
                 <li key={t.id}>
                   <button
-                    onClick={() => setTab(t.id)}
+                    onClick={() => nav.setTab(t.id)}
                     className={`press-flat flex min-h-[64px] w-full flex-col items-center justify-center gap-1 font-bold ${tab === t.id ? "text-night" : "text-muted/65"}`}
                     aria-current={tab === t.id ? "page" : undefined}
                   >
@@ -386,7 +386,7 @@ function Shell() {
         </nav>
       </div>
 
-      {overlay?.kind === "interpret" && <Interpret onClose={close} openCards={() => setOverlay({ kind: "cards" })} />}
+      {overlay?.kind === "interpret" && <Interpret onClose={close} openCards={() => nav.open({ kind: "cards" })} />}
       {overlay?.kind === "cards" && <Cards onClose={close} start={overlay.card} />}
       {overlay?.kind === "notices" && <Notices onClose={close} />}
       {overlay?.kind === "sos" && <Sos onClose={close} />}

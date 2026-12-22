@@ -3,7 +3,7 @@ import { Button, Sheet } from "../components/ui";
 
 // The how-to film (90 s, invented sample data only). It is not part of the app's own download: it
 // streams the first time and is kept on the device then, so it also plays without a network.
-const FILM = `${import.meta.env.BASE_URL}guide/guide-2.mp4`;
+const FILM = `${import.meta.env.BASE_URL}guide/guide-3.mp4`;
 const POSTER = `${import.meta.env.BASE_URL}guide/guide.webp`;
 const KEEP = "guide";
 

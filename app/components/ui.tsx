@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { goBack } from "../lib/back";
 
 type Tone = "primary" | "secondary" | "danger" | "quiet" | "ember" | "ghost";
 const tones: Record<Tone, string> = {
@@ -48,6 +49,18 @@ export function Section({ title, children, right }: { title?: string; children: 
   );
 }
 
+/** One step back, the same as the phone's back button (which full screen hides). Always first in a dark header. */
+export function BackKey({ className = "" }: { className?: string }) {
+  return (
+    <button onClick={() => goBack()} aria-label="뒤로 가기" className={`flex h-[48px] shrink-0 items-center gap-0.5 rounded-full pl-1.5 pr-3 text-[15px] font-bold leading-none text-white active:bg-white/[0.12] ${className}`}>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M15 5l-7 7 7 7" />
+      </svg>
+      뒤로
+    </button>
+  );
+}
+
 export function Sheet({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const head = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -59,11 +72,12 @@ export function Sheet({ title, onClose, children, wide }: { title: string; onClo
   useEffect(() => head.current?.focus(), [title]);
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-paper" role="dialog" aria-modal="true" aria-label={title}>
-      <header className="safe-top flex items-center justify-between gap-3 bg-night px-4 py-2 text-white">
-        <h1 ref={head} tabIndex={-1} className="m-0 text-[1.25rem] font-bold outline-none">
+      <header className="safe-top flex items-center gap-1 bg-night px-2 py-2 text-white">
+        <BackKey />
+        <h1 ref={head} tabIndex={-1} className="m-0 min-w-0 flex-1 text-[1.25rem] font-bold outline-none">
           {title}
         </h1>
-        <button onClick={onClose} className="min-h-[3.1rem] rounded-2xl px-4 text-base font-bold text-sky" aria-label="닫기">
+        <button onClick={onClose} className="min-h-[3.1rem] shrink-0 rounded-2xl px-3 text-base font-bold text-sky" aria-label="닫기">
           닫기
         </button>
       </header>

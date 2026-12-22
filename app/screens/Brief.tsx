@@ -2,6 +2,7 @@
 // 1600×900 slides scaled to the screen; arrows, PageUp/PageDown, Space, swipe; F for full screen; print = one A4 page each.
 // The records refresh every minute, so what members send during the meeting shows up without reopening.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useBackClose } from "../lib/back";
 import { createPortal } from "react-dom";
 import { Icon } from "../components/Icon";
 import { useChecks } from "../lib/checkins";
@@ -579,6 +580,7 @@ function Deck({ slides, at, go, onClose, bar, paused }: { slides: Slide[]; at: n
       enterFullscreen();
     }
   }, [full, keepFull]);
+  useBackClose(full, toggleFull); // back ends the presentation first
   useEffect(() => {
     if (paused) return;
     const on = (e: KeyboardEvent) => {
@@ -605,7 +607,7 @@ function Deck({ slides, at, go, onClose, bar, paused }: { slides: Slide[]; at: n
   return (
     <div ref={root} className={`bs-root ${full ? "is-full" : ""}`} role="dialog" aria-modal="true" aria-label="회의 브리핑">
       <div className="bs-bar no-print" role="toolbar" aria-label="브리핑 조작">
-        <button className="bs-field" onClick={onClose}>← 나가기</button>
+        <button className="bs-field" onClick={onClose}>← 뒤로</button>
         {bar}
         <span className="ml-auto" />
         <select className="bs-field hidden max-w-[16rem] md:inline-flex" aria-label="장표 고르기" value={at} onChange={(e) => go(Number(e.target.value))}>
@@ -780,6 +782,7 @@ function Pile({ items, title, name, open }: { items: ReviewCapture[]; title: str
 
 /** One record large: Drive's 1600 px picture when online, this phone's own file when not sent yet. */
 function Lightbox({ light, setLight, name }: { light: Light; setLight: (l: Light | null) => void; name: (id: string) => string }) {
+  useBackClose(true, () => setLight(null));
   const r = light.list[light.i];
   const { me } = useApp();
   const [big, setBig] = useState<{ id: string; src?: string; video?: string; view?: string; failed?: boolean } | null>(null);

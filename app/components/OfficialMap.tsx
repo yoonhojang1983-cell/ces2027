@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPE } from "react";
+import { BackKey } from "./ui";
 import { useApp } from "../lib/store";
 import { CES } from "../lib/ces";
 
@@ -164,7 +165,8 @@ export function OfficialMapView({ id, onClose }: { id: string; onClose: () => vo
   const title = map ? `${map.label} 공식 지도` : "CES 공식 지도";
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-[#eef1f5]" role="dialog" aria-modal="true" aria-label={title}>
-      <header className="safe-top flex items-center gap-2 bg-night px-4 py-2 text-white">
+      <header className="safe-top flex items-center gap-1 bg-night px-2 py-2 text-white">
+        <BackKey />
         <h1 className="m-0 min-w-0 flex-1 truncate text-[1.2rem] font-bold">{title}</h1>
         {map && map.pages.length > 1 && (
           <div className="flex gap-1" role="group" aria-label="쪽 선택">

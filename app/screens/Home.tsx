@@ -751,7 +751,6 @@ export function MatesSheet({ onClose, focus: first }: { onClose: () => void; foc
         <p className="m-0 text-[0.88rem] text-muted">위치와 체크인은 출장자끼리 이 앱 지도에서만 보여요. 다른 앱이나 지도 서비스로 보내지 않아요.</p>
         <button
           onClick={() => {
-            onClose();
             nav.setPlanView("booth");
             nav.setTab("plan");
           }}
