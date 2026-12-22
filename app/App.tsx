@@ -304,9 +304,10 @@ function Shell() {
               <img src={`${import.meta.env.BASE_URL}brand/ces-white.webp`} alt="CES" width={62} height={20} className="h-[18px] w-auto md:h-[20px]" />
               <span className="hidden h-6 w-px bg-white/15 md:block" aria-hidden />
               <span className="num whitespace-nowrap text-[12px] font-semibold tracking-wide text-sky md:text-[13px]">
-                2027 · 1.6–1.9<span className="hidden font-medium text-white/55 md:inline"> · Las Vegas</span>
+                <span className="max-[379px]:hidden">2027 · </span>1.6–1.9<span className="hidden font-medium text-white/55 md:inline"> · Las Vegas</span>
               </span>
             </button>
+            <HeadButton icon="play" label="사용법" aria="사용 방법 영상" onClick={() => setOverlay({ kind: "guide" })} />
             <HeadButton icon="translate" label="통역" onClick={() => setOverlay({ kind: "interpret" })} />
             <HeadButton icon="message" label="공지" badge={unread} onClick={() => setOverlay({ kind: "notices" })} aria={unread ? `공지, 확인 안 한 공지 ${unread}개` : "공지"} />
             <HeadButton icon="gear" label="설정" onClick={() => setOverlay({ kind: "settings" })} />

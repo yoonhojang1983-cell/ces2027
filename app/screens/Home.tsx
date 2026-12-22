@@ -21,7 +21,6 @@ import { CHECK_KINDS, useChecks, useTeamArrival } from "../lib/checkins";
 import { useVisitNow } from "../lib/visit";
 import { CaptureRow } from "../components/CaptureRow";
 import { eul } from "../lib/josa";
-import { guideSeen } from "./Guide";
 import { RescoreSection } from "./Rescore";
 
 const VISIT = new Set(["방문", "필수", "투어"]);
@@ -331,18 +330,6 @@ function Field({ day }: { day: Day }) {
           <p className={`m-0 rounded-2xl px-4 py-3 font-bold ${left <= 30 ? "bg-[#fde8e6] text-alert" : "bg-white"}`}>
             퇴근 셔틀 막차 <span className="num">{hhmm(lastShuttle(v.date))}</span>까지 {spanText(left)}
           </p>
-        )}
-
-        {!guideSeen() && (
-          <button onClick={() => nav.open({ kind: "guide" })} className="flex min-h-[3.6rem] items-center gap-3 rounded-[20px] bg-white px-4 text-left card-edge">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-night text-white">
-              <Icon name="play" size={20} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <b className="block">사용 방법 영상</b>
-              <span className="block text-[0.88rem] text-muted">1분 30초면 쓰는 법을 모두 볼 수 있어요. 한 번 보면 [설정]으로 옮겨져요</span>
-            </span>
-          </button>
         )}
 
         <DayStrip day={day} active={headIdx} />

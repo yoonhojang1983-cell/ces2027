@@ -1,7 +1,5 @@
 import { useState } from "react";
-import { Icon } from "../components/Icon";
 import { Button, Section, Sheet } from "../components/ui";
-import { useNav } from "../lib/nav";
 import { roleLabel } from "../lib/plan";
 import { useApp } from "../lib/store";
 import { setClockOffset } from "../lib/time";
@@ -11,7 +9,6 @@ import type { Updates } from "../App";
 
 export function Settings({ onClose, update }: { onClose: () => void; update: Updates }) {
   const { me, settings, setSettings, signOut, sync, refreshSeed, online } = useApp();
-  const nav = useNav();
   const [confirm, setConfirm] = useState(false);
   const [msg, setMsg] = useState("");
 
@@ -27,11 +24,6 @@ export function Settings({ onClose, update }: { onClose: () => void; update: Upd
           </p>
         </Section>
       )}
-      <Section title="사용 방법">
-        <Button tone="secondary" onClick={() => nav.open({ kind: "guide" })}>
-          <Icon name="play" size={20} /> 사용 방법 영상 보기(1분 30초)
-        </Button>
-      </Section>
       <Section title="글씨 크기">
         <div className="grid grid-cols-3 gap-2">
           {([1, 1.15, 1.3] as const).map((s, i) => (

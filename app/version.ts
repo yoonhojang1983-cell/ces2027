@@ -1,2 +1,2 @@
-export const APP_VERSION = "0.3.38";
-export const APP_NEWS = "체크인하면 부스 기록이 바로 열리고, 사용 방법 영상이 생겼어요";
+export const APP_VERSION = "0.3.39";
+export const APP_NEWS = "사용법 영상을 화면 맨 위로 옮겼어요";

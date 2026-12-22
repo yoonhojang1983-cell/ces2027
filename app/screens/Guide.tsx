@@ -3,12 +3,9 @@ import { Button, Sheet } from "../components/ui";
 
 // The how-to film (90 s, invented sample data only). It is not part of the app's own download: it
 // streams the first time and is kept on the device then, so it also plays without a network.
-const FILM = `${import.meta.env.BASE_URL}guide/guide-1.mp4`;
+const FILM = `${import.meta.env.BASE_URL}guide/guide-2.mp4`;
 const POSTER = `${import.meta.env.BASE_URL}guide/guide.webp`;
 const KEEP = "guide";
-const SEEN = "guideSeen";
-
-export const guideSeen = () => localStorage.getItem(SEEN) === "1";
 
 let saving: Promise<void> | undefined;
 /** Keep one film: the current one. An older one is dropped. Pressing play again joins the same download. */
@@ -72,7 +69,6 @@ export function Guide({ onClose }: { onClose: () => void }) {
           playsInline
           preload="metadata"
           onPlay={() => {
-            localStorage.setItem(SEEN, "1");
             if (kept === "yes" || kept === "busy") return;
             setKept("busy");
             keepFilm().then(
