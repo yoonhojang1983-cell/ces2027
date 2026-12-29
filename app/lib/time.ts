@@ -70,6 +70,12 @@ export function dateKey(date: string) {
   return m * 100 + d;
 }
 
+/** The trip starts 1/5 00:00 in Las Vegas (the relay uses the same moment). */
+export const TRIP_START = Date.UTC(TRIP_YEAR, 0, 5, 8);
+/** Made while trying the app out before the trip: it counts until the trip starts, and never after.
+ *  Real clock on both sides, so a rehearsal with the admin's test offset still works. */
+export const isRehearsal = (at: number | undefined, now = Date.now()) => !!at && at < TRIP_START && now >= TRIP_START;
+
 export function isTripDay(n: LvNow) {
   return n.year === TRIP_YEAR && dateKey(n.date) >= dateKey(TRIP_FIRST) && dateKey(n.date) <= dateKey(TRIP_LAST);
 }

@@ -6,7 +6,7 @@ vi.hoisted(() => {
   if (!g.localStorage || typeof (g.localStorage as Storage).getItem !== "function") g.localStorage = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };
 });
 
-import { buildDay, idPrefix, normName, scorable, type ReviewCapture } from "../app/lib/review";
+import { buildDay, idPrefix, normName, recordOnDay, scorable, type ReviewCapture } from "../app/lib/review";
 import type { CheckinRow, EvalRow, Seed } from "../app/lib/types";
 
 const co = (id: string, name: string, team: string) => ({ id, name, team, date: "1/7", booth: "1" + id.slice(1) });
@@ -189,5 +189,24 @@ describe("the evening briefing", () => {
     const one = a.bundles.find((b) => b.company.id === "C1")!;
     expect(one).toMatchObject({ planned: true, added: true, start: "09:00" });
     expect(a.bundles.filter((b) => normName(b.company.name) === "test booth found")).toHaveLength(1);
+  });
+
+  it("puts a record on the day of its visit, whenever it was made", () => {
+    const on = (id: string, more: object) => ["1/7", "1/8"].filter((d) => recordOnDay({ id, member: "M01", ...more }, d, seed));
+    expect(on("0107-M01-x-1", {})).toEqual(["1/7"]);
+    expect(on("1229-M01-x-1", { scheduleId: "S9" })).toEqual(["1/8"]); // rehearsal at a booth of 1/8
+    expect(on("0108-M01-x-1", { scheduleId: "S1" })).toEqual(["1/7", "1/8"]); // added the next morning
+    expect(on("1229-M01-x-1", { companyId: "C3" })).toEqual(["1/8"]); // no visit named: the company's planned day
+    expect(on("1229-M01-x-1", { companyId: "T2-1" })).toEqual(["1/7"]); // a tour company: the tour's day
+    expect(on("1229-M01-x-1", {})).toEqual(["1/7"]); // nothing named: never left out
+    expect(on("0111-M01-x-1", {})).toEqual(["1/8"]);
+  });
+
+  it("shows a rehearsal photo on the slide of the booth it was taken for", () => {
+    const r: ReviewCapture = { id: "1229-M01-abc-0001", member: "M01", kind: "photo", createdAt: Date.UTC(2026, 11, 29, 8), companyId: "C1", scheduleId: "S1", thumb: "data:image/jpeg;base64,AA==" };
+    const a = buildDay(seed, "1/7", [r], [], {}, undefined, undefined, []).teams[0];
+    expect(a.bundles.find((b) => b.company.id === "C1")!.records.map((x) => x.id)).toEqual([r.id]);
+    const t = buildDay(seed, "1/7", [{ ...r, companyId: "T2-1", scheduleId: "S7" }], [], {}, undefined, undefined, []).teams[0];
+    expect(t.tours[0].stops[0].records.length).toBe(1);
   });
 });

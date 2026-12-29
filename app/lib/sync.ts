@@ -206,6 +206,8 @@ export function startSync() {
   if (started) return;
   started = true;
   window.addEventListener("online", () => void flush());
+  // Back from the camera or another app: what is waiting goes now, not at the next half minute.
+  document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && void flush());
   setInterval(() => void flush(), 30_000);
   void flush();
 }

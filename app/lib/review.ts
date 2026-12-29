@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { teamArrival, type Checks } from "./checkins";
 import { db, getKv, setKv, type Capture } from "./db";
-import { boothOf, companyForItem, daySchedule } from "./plan";
-import { dateKey, lvNow, toMinutes } from "./time";
+import { boothOf, companyForItem, daySchedule, tripDates } from "./plan";
+import { dateKey, isRehearsal, lvNow, toMinutes } from "./time";
 import { call } from "./relay";
+import { useApp } from "./store";
+import { onSyncChange } from "./sync";
 import type { CheckinRow, Company, EvalRow, ScheduleEdit, ScheduleItem, Seed } from "./types";
 
 export interface ReviewCapture {
@@ -79,6 +81,33 @@ export const idPrefix = (date: string) => {
   const [m, d] = date.split("/");
   return `${m.padStart(2, "0")}${d.padStart(2, "0")}-`;
 };
+
+/**
+ * Does a record belong to that day's briefing? It does on the day it was made, and on the day of the
+ * visit it was made for (a photo added the next morning, or in a rehearsal weeks before the trip).
+ * A record made outside the trip that names no visit goes to the day its company is planned, else to
+ * the nearest trip day, so nothing is ever left out of every briefing.
+ * The relay has the same rule (gas/core.js, recordOnDay): change both. `seed` carries the schedule with
+ * the team's changes on site already applied.
+ */
+export function recordOnDay(c: Pick<ReviewCapture, "id" | "member" | "scheduleId" | "companyId">, date: string, seed: Seed): boolean {
+  const m = /^(\d{2})(\d{2})-/.exec(c.id);
+  const made = m ? `${Number(m[1])}/${Number(m[2])}` : "";
+  if (made === date) return true;
+  const item = c.scheduleId ? seed.schedule.find((s) => s.id === c.scheduleId) : undefined;
+  if (item) return item.date === date;
+  const dates = tripDates(seed);
+  if (!dates.length || dates.includes(made)) return false;
+  if (c.companyId) {
+    const co = [...seed.companies, ...(seed.tourCompanies ?? [])].find((x) => x.id === c.companyId);
+    const team = seed.members.find((x) => x.id === c.member)?.team;
+    const tourDay = co?.tour ? seed.tours?.[co.tour]?.date : undefined;
+    const days = !co ? [] : co.tour ? (tourDay ? [tourDay] : []) : seed.schedule.filter((s) => (s.team === team || s.team === "전체" || s.team === "전원") && s.title === co.name).map((s) => s.date);
+    if (days.length) return days.includes(date);
+  }
+  const k = made ? dateKey(made) : 0;
+  return date === (k > dateKey(dates[dates.length - 1]) && k < 700 ? dates[dates.length - 1] : dates[0]);
+}
 
 /** Groups the day's records by team and company, in the order the teams visited. Pure: tested on its own. */
 export function buildDay(seed: Seed, date: string, captures: ReviewCapture[], checkins: CheckinRow[], mine: Checks, meId: string | undefined, meTeam: string | undefined, evals: EvalRow[], seedFor?: (team: string) => Seed): ReviewDay {
@@ -188,7 +217,8 @@ export function buildDay(seed: Seed, date: string, captures: ReviewCapture[], ch
       if (known) {
         // Its own visit item first, then the tour it was made on, then the company's visit.
         const item = r.scheduleId ? bySchedule.get(r.scheduleId) : undefined;
-        b = (item?.company.id === known.id ? item : undefined) ?? stopAt(known.id, r.createdAt) ?? add(known);
+        const stop = r.scheduleId ? tourBySchedule.get(r.scheduleId)?.stops.find((x) => x.company.id === known.id) : undefined;
+        b = (item?.company.id === known.id ? item : undefined) ?? stop ?? stopAt(known.id, r.createdAt) ?? add(known);
       }
       else if (r.scheduleId) b = bySchedule.get(r.scheduleId);
       if (!b && r.scheduleId && tourBySchedule.has(r.scheduleId)) {
@@ -237,8 +267,12 @@ const fromLocal = (c: Capture): ReviewCapture => ({
   memo: c.memo, url: c.url, fileName: c.fileName, mime: c.mime, size: c.size, thumb: c.thumb, local: true,
 });
 
-/** The day's records: the relay's copy (kept for offline viewing) plus this phone's own unsent ones; refreshed every minute while open. */
+/** The day's records: the relay's copy (kept for offline viewing) plus this phone's own unsent ones; refreshed every 20 seconds while open. */
+const REFRESH_MS = 20_000;
 export function useReview(date: string) {
+  const { seed } = useApp();
+  const seedRef = useRef(seed);
+  seedRef.current = seed;
   const [captures, setCaptures] = useState<ReviewCapture[]>([]);
   const [edits, setEdits] = useState<ScheduleEdit[]>([]);
   const [at, setAt] = useState<number | undefined>();
@@ -253,9 +287,11 @@ export function useReview(date: string) {
   const load = useCallback(async () => {
     const n = ++seq.current;
     const live = () => n === seq.current;
+    const plan = seedRef.current;
     const prefix = idPrefix(date);
-    const mineAll = await db.captures.filter((c) => c.id.startsWith(prefix)).toArray();
+    const mineAll = await db.captures.filter((c) => (plan ? recordOnDay(c, date, plan) : c.id.startsWith(prefix)) && !isRehearsal(c.createdAt)).toArray();
     const cached = await getKv<{ at: number; captures: ReviewCapture[] } | null>(`review:${date}`, null);
+    if (cached) cached.captures = cached.captures.filter((c) => !isRehearsal(c.createdAt));
     // Both teams' schedule changes cover every day: kept once, not per day.
     const keptEdits = await getKv<ScheduleEdit[]>("review:edits", []);
     if (!live()) return;
@@ -304,10 +340,25 @@ export function useReview(date: string) {
   }, [date]);
   useEffect(() => {
     void load();
-    const t = window.setInterval(() => {
+    const look = () => {
       if (document.visibilityState === "visible") void load();
-    }, 60_000);
-    return () => window.clearInterval(t);
+    };
+    const t = window.setInterval(look, REFRESH_MS);
+    // A record this phone has just saved or sent shows at once, and so does everything new on coming back.
+    let soon: number | undefined;
+    const off = onSyncChange(() => {
+      window.clearTimeout(soon);
+      soon = window.setTimeout(look, 800);
+    });
+    document.addEventListener("visibilitychange", look);
+    window.addEventListener("online", look);
+    return () => {
+      window.clearInterval(t);
+      window.clearTimeout(soon);
+      off();
+      document.removeEventListener("visibilitychange", look);
+      window.removeEventListener("online", look);
+    };
   }, [load]);
   return { captures, edits, at, state, reload: load };
 }

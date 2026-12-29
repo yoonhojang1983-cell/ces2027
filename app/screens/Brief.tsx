@@ -1,6 +1,6 @@
 // 회의 브리핑: the evening meeting's slides, made by the app from the day's records, check-ins and scores.
 // 1600×900 slides scaled to the screen; arrows, PageUp/PageDown, Space, swipe; F for full screen; print = one A4 page each.
-// The records refresh every minute, so what members send during the meeting shows up without reopening.
+// The records refresh every 20 seconds, so what members send during the meeting shows up without reopening.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useBackClose } from "../lib/back";
 import { createPortal } from "react-dom";
@@ -422,7 +422,7 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
   const n = slides.length;
   const cur = Math.min(i, Math.max(0, n - 1));
   const go = useCallback((k: number) => setI(Math.max(0, Math.min(n - 1, k))), [n]);
-  // The refresh every minute can add a company before the one on screen: stay on the same slide.
+  // The refresh can add a company before the one on screen: stay on the same slide.
   const shownId = useRef<string | undefined>(undefined);
   const order = slides.map((s) => s.id).join("|");
   const lastOrder = useRef(order);
@@ -651,7 +651,7 @@ function Deck({ slides, at, go, onClose, bar, paused }: { slides: Slide[]; at: n
         </div>
       </div>
       <p className="bs-help bs-rotate no-print" style={{ fontWeight: 700, color: "var(--color-ink)" }}>휴대폰을 가로로 돌리면 장표가 크게 보여요.</p>
-      <p className="bs-help no-print">← → 넘기기 · 화면을 옆으로 밀어도 넘어감 · F 전체 화면 · 사진을 누르면 크게 보임 · 기록은 1분마다 새로 불러옴</p>
+      <p className="bs-help no-print">← → 넘기기 · 화면을 옆으로 밀어도 넘어감 · F 전체 화면 · 사진을 누르면 크게 보임 · 기록은 20초마다 새로 불러옴</p>
     </div>
   );
 }

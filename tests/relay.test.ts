@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 // @ts-expect-error plain JS module
-import { loadCore, memoryStore } from "../scripts/dev-relay.mjs";
+import { loadCore, loadCoreModule, memoryStore } from "../scripts/dev-relay.mjs";
 
 const root = process.cwd();
 const seedPath = join(root, "..", "private", "seed.json");
@@ -117,8 +117,8 @@ describe.skipIf(!has)("relay core", () => {
     const { login, as } = setup();
     const a2 = as(login("M02"));
     const b = as(login("M04"));
-    expect(a2("checkin", { schedule: "X1abc", kind: "arrive", at: 1, title: "현장 추가 방문", place: "LVCC West 4200", key: key() }).ok).toBe(true);
-    expect(b("news").checkins).toContainEqual(expect.objectContaining({ member: "M02", schedule: "X1abc", arrive: 1, place: "LVCC West 4200" }));
+    expect(a2("checkin", { schedule: "X1abc", kind: "arrive", at: IN_TRIP, title: "현장 추가 방문", place: "LVCC West 4200", key: key() }).ok).toBe(true);
+    expect(b("news").checkins).toContainEqual(expect.objectContaining({ member: "M02", schedule: "X1abc", arrive: IN_TRIP, place: "LVCC West 4200" }));
   });
 
   it("lets only lead, collector and admin post notices; scope limits who sees them", () => {
@@ -221,6 +221,72 @@ describe.skipIf(!has)("relay core", () => {
     expect(m1("review.file", { id: "0107-M04-abc-0010" }).view).toBeUndefined();
     expect(m1("review.file", { id: "0107-M04-abc-0012" }).error).toBe("not_found");
     expect(m1("review.file", { id: "0107-M04-abc-0011" }).error).toBe("not_found");
+  });
+
+  it("shows a record in the briefing of the visit it was made for, whenever it was made", () => {
+    const at = Date.UTC(2026, 11, 29, 20); // a rehearsal a week before the trip
+    const { login, as, store } = setup(at);
+    const m3 = as(login("M03"));
+    const plan = store.seed().schedule as { id: string; date: string; team: string; kind: string; title: string }[];
+    const visit = plan.find((s) => s.team === "A" && s.kind === "방문" && s.date === "1/6")!;
+    const other = plan.find((s) => s.team === "A" && s.kind === "방문" && s.date === "1/8")!;
+    const co = store.seed().companies.find((c: { name: string }) => c.name === other.title);
+    const send = (id: string, more: object) => expect(m3("capture.meta", { key: key(), capture: { id, kind: "memo", memo: "x", createdAt: at, ...more } }).ok).toBe(true);
+    send("1229-M03-abc-0001", { scheduleId: visit.id });
+    send("1229-M03-abc-0002", { companyId: co.id });
+    send("1229-M03-abc-0003", {});
+    const ids = (r: { captures: { id: string }[] }) => r.captures.map((c) => c.id.slice(-1)).join("");
+    expect(ids(m3("review", { date: "1/6" }))).toBe("13");
+    expect(ids(m3("review", { date: "1/7" }))).toBe("");
+    expect(ids(m3("review", { date: "1/8" }))).toBe("2");
+    // The visit moved to another day on site takes its records along.
+    expect(m3("plan.edit", { key: key(), id: "mv1", schedule: visit.id, date: "1/7", start: "13:00", minutes: 20, kind: "방문", title: visit.title, place: "" }).ok).toBe(true);
+    expect(ids(m3("review", { date: "1/6" }))).toBe("3");
+    expect(ids(m3("review", { date: "1/7" }))).toBe("1");
+  });
+
+  it("forgets what was tried out before the trip once the trip starts", () => {
+    let t = Date.UTC(2026, 11, 29, 20);
+    const store = memoryStore(seedPath);
+    const relay = loadCore(root)(store, { dev: true, now: () => t });
+    const token = relay.handle({ action: "login", devMember: "M03" }).token;
+    const m3 = (action: string, data: Record<string, unknown> = {}) => relay.handle({ action, token, ...data });
+    m3("checkin", { schedule: "S003", kind: "arrive", at: t, key: key() });
+    m3("capture.meta", { key: key(), capture: { id: "1229-M03-abc-0001", kind: "memo", memo: "x", createdAt: t, scheduleId: "S003" } });
+    expect(m3("news").checkins.length).toBe(1);
+    expect(m3("review", { date: "1/6" }).captures.length).toBe(1);
+    t = Date.UTC(2027, 0, 6, 18);
+    expect(m3("news").checkins.length).toBe(0);
+    expect(m3("review", { date: "1/6" }).captures.length).toBe(0);
+    m3("checkin", { schedule: "S003", kind: "arrive", at: t, key: key() });
+    expect(m3("news").checkins.length).toBe(1);
+  });
+
+  it("names one Drive folder per company", () => {
+    const { companyFolder } = loadCoreModule(root);
+    const seed = { companies: [{ id: "C1", name: "Test Co" }], tourCompanies: [{ id: "T1", name: "Tour/Co: X." }], schedule: [{ id: "S1", kind: "식사", title: "점심" }, { id: "S2", kind: "투어", title: "투어 ①" }] };
+    expect(companyFolder({ companyId: "C1", companyName: "old name" }, seed)).toBe("Test Co");
+    expect(companyFolder({ companyId: "T1" }, seed)).toBe("Tour Co X");
+    expect(companyFolder({ companyName: " test  co " }, seed)).toBe("Test Co");
+    expect(companyFolder({ companyName: "On Site Inc" }, seed)).toBe("On Site Inc");
+    expect(companyFolder({ companyName: "점심", scheduleId: "S1" }, seed)).toBe("");
+    expect(companyFolder({ companyName: "투어 ①", scheduleId: "S2" }, seed)).toBe("투어 ①");
+    expect(companyFolder({ companyName: ".." }, seed)).toBe("");
+    expect(companyFolder({}, seed)).toBe("");
+    // Lunch added on site is no company either.
+    const edits = [{ id: "e1", schedule: "X1", scope: "A", at: 1, date: "1/7", kind: "식사", title: "Snack" }];
+    expect(companyFolder({ companyName: "Snack", scheduleId: "X1" }, seed, edits)).toBe("");
+    expect(companyFolder({ companyName: "Snack", scheduleId: "X1" }, seed)).toBe("Snack");
+  });
+
+  it("follows a visit moved on site when a record made after the trip names only the company", () => {
+    const { recordOnDay, dayContext } = loadCoreModule(root);
+    const seed = { members: [{ id: "M01", team: "A" }], companies: [{ id: "C1", name: "Test Co" }], schedule: [{ id: "S1", date: "1/7", team: "A", kind: "방문", title: "Test Co" }, { id: "S2", date: "1/8", team: "A", kind: "정리", title: "Meeting" }] };
+    const c = { id: "0110-M01-abc-0001", member: "M01", companyId: "C1" };
+    const days = (edits: object[]) => ["1/7", "1/8"].filter((d) => recordOnDay(c, d, dayContext(seed, edits)));
+    expect(days([])).toEqual(["1/7"]);
+    expect(days([{ id: "e", schedule: "S1", scope: "A", at: 1, date: "1/8", title: "Test Co", kind: "방문" }])).toEqual(["1/8"]);
+    expect(days([{ id: "e", schedule: "S1", scope: "B", at: 1, date: "1/8", title: "Test Co", kind: "방문" }])).toEqual(["1/7"]);
   });
 
   it("refuses a file record whose parts never arrived", () => {

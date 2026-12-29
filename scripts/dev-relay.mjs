@@ -6,12 +6,13 @@ import { createHash, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import vm from "node:vm";
 
-export function loadCore(root = process.cwd()) {
+export function loadCoreModule(root = process.cwd()) {
   const ctx = { module: { exports: {} }, Date, Math, JSON, Number, String, isFinite };
   vm.createContext(ctx);
   vm.runInContext(readFileSync(join(root, "..", "gas", "core.js"), "utf8"), ctx);
-  return ctx.module.exports.createRelay;
+  return ctx.module.exports;
 }
+export const loadCore = (root) => loadCoreModule(root).createRelay;
 
 // Same as the relay's pack_(): the file's content and the fingerprint build-seed.mjs puts in the seed.
 function pack(path, empty) {

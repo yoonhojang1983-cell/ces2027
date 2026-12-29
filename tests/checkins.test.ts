@@ -1,11 +1,21 @@
 // A team visits booths together: one member's check-in marks the whole team as arrived.
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+// The trip clock reads localStorage on load.
+vi.hoisted(() => {
+  const g = globalThis as { localStorage?: unknown };
+  g.localStorage = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };
+});
 vi.mock("../app/lib/store", () => ({ useApp: () => ({}) }));
 vi.mock("../app/components/ui", () => ({ toast: () => undefined }));
 vi.mock("../app/lib/db", () => ({ getKv: async () => ({}), setKv: async () => undefined }));
 vi.mock("../app/lib/sync", () => ({ enqueue: async () => "" }));
 vi.mock("../app/lib/haptic", () => ({ haptic: () => undefined }));
 import { teamArrival } from "../app/lib/checkins";
+import { TRIP_START } from "../app/lib/time";
+
+// Before the trip, so the small made-up times below are not taken for an old rehearsal.
+beforeEach(() => void vi.useFakeTimers().setSystemTime(Date.UTC(2026, 11, 20)));
+afterEach(() => void vi.useRealTimers());
 
 const team = new Set(["M01", "M02", "M03"]);
 const rows = [
@@ -29,5 +39,12 @@ describe("teamArrival", () => {
   it("ends the visit for the team at the first finish after the arrival, ignoring an old one", () => {
     const r = [...rows, { member: "M01", schedule: "S1", leave: 400 }];
     expect(teamArrival(r, { S1: { leave: 90 } }, team, "M02", "S1")?.left).toBe(400);
+  });
+  it("drops check-ins tried out before the trip once the trip starts, mine and the team's", () => {
+    vi.setSystemTime(TRIP_START + 36e5 * 30);
+    expect(teamArrival(rows, { S2: { arrive: 20 } }, team, "M02", "S1")).toBeUndefined();
+    expect(teamArrival(rows, { S2: { arrive: 20 } }, team, "M02", "S2")).toBeUndefined();
+    const now = TRIP_START + 36e5 * 29;
+    expect(teamArrival([...rows, { member: "M01", schedule: "S2", arrive: now }], { S2: { arrive: 20, leave: 30 } }, team, "M02", "S2")).toEqual({ at: now, by: "M01", mine: false, left: undefined });
   });
 });

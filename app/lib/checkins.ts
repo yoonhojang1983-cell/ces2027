@@ -6,6 +6,7 @@ import { haptic } from "./haptic";
 import { useLiveQuery } from "./live";
 import { useApp } from "./store";
 import { enqueue } from "./sync";
+import { isRehearsal } from "./time";
 import type { CheckinRow, ScheduleItem } from "./types";
 
 /** An item with an empty entry ({}) means "I took my check-in back": my old relay copy no longer counts. */
@@ -61,9 +62,11 @@ export type TeamArrival = { at: number; by: string; mine: boolean; left?: number
 
 export function teamArrival(rows: CheckinRow[], mine: Checks, team: Set<string>, meId: string | undefined, scheduleId: string): TeamArrival | undefined {
   // My entry on this phone is the truth about me; without one (new phone, cleared data) the relay copy counts.
-  const local = meId ? mine[scheduleId] : undefined;
+  // A check-in tried out before the trip does not make the booth look visited on the day.
+  const own = meId ? mine[scheduleId] : undefined;
+  const local = isRehearsal(own?.arrive ?? own?.leave) ? undefined : own;
   const all = rows
-    .filter((c) => c.schedule === scheduleId && team.has(c.member) && !(c.member === meId && local))
+    .filter((c) => c.schedule === scheduleId && team.has(c.member) && !isRehearsal(c.arrive ?? c.leave) && !(c.member === meId && local))
     .map((c) => ({ member: c.member, arrive: c.arrive, leave: c.leave }));
   if (meId && local) all.push({ member: meId, arrive: local.arrive, leave: local.leave });
   const first = all.filter((c) => c.arrive).sort((a, b) => a.arrive! - b.arrive!)[0];
