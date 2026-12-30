@@ -1,2 +1,2 @@
-export const APP_VERSION = "0.3.41";
-export const APP_NEWS = "사진·메모가 방문한 날 회의 브리핑에 바로 보이고, 드라이브에 기업별로 정리돼요";
+export const APP_VERSION = "0.3.42";
+export const APP_NEWS = "회의 뒤 '정리 완료'를 누르면 클로드가 일지를 쓰고, 마지막 날엔 결과보고서까지 만들어요";

@@ -22,16 +22,15 @@ type Row = { company: Company; booth?: string; visited: boolean };
 const diffText = (d: number) => (d > 0 ? `▲${d}` : d < 0 ? `▼${-d}` : "변동 없음");
 const diffTone = (d: number) => (d > 0 ? "text-[#12805c]" : d < 0 ? "text-[#c94d00]" : "text-muted");
 
-export function RescoreSection({ date }: { date: string }) {
+/** The day's companies to score, per team, and how many of the visited ones have today's score. */
+export function useDayScores(date: string) {
   const { seed, me, news } = useApp();
   const { checks } = useChecks();
   const { evals, local, relay } = useEvals();
-  const [open, setOpen] = useState<{ team: string; row: Row } | null>(null);
-  const teams = useMemo(() => (me ? [me.team, ...["A", "B"].filter((t) => t !== me.team)] : []), [me]);
-  if (!seed || !me) return null;
 
   // Each team's company visits of the day, visited ones first (a forgotten check-in can still be scored).
   const rowsOf = (team: string): Row[] => {
+    if (!seed || !me) return [];
     const members = new Set(seed.members.filter((m) => m.team === team).map((m) => m.id));
     const mine = team === me.team;
     const byCompany = new Map<string, Row>();
@@ -52,6 +51,16 @@ export function RescoreSection({ date }: { date: string }) {
     }
     return [...byCompany.values()].sort((a, b) => Number(b.visited) - Number(a.visited));
   };
+  const doneToday = (team: string, r: Row) => evals.get(evalKey(team, r.company.id))?.date === date;
+  return { evals, local, relay, rowsOf, doneToday };
+}
+
+export function RescoreSection({ date }: { date: string }) {
+  const { seed, me } = useApp();
+  const { evals, local, relay, rowsOf, doneToday } = useDayScores(date);
+  const [open, setOpen] = useState<{ team: string; row: Row } | null>(null);
+  const teams = useMemo(() => (me ? [me.team, ...["A", "B"].filter((t) => t !== me.team)] : []), [me]);
+  if (!seed || !me) return null;
   const canEdit = (team: string) => team === me.team || LEADERS.has(me.role);
 
   return (
@@ -62,13 +71,12 @@ export function RescoreSection({ date }: { date: string }) {
         {teams.map((team) => {
           const rows = rowsOf(team);
           const visited = rows.filter((r) => r.visited);
-          const doneToday = (r: Row) => evals.get(evalKey(team, r.company.id))?.date === date;
           return (
             <div key={team} className="border-t border-line pt-2 lg:border-0">
               <p className="m-0 flex items-baseline justify-between gap-3 py-2 font-bold">
                 <span>{team}조</span>
                 <span className="num text-right text-[0.92rem] font-semibold text-muted">
-                  {!rows.length ? "방문 기업 없음" : visited.length ? `방문 ${visited.length}개사 중 ${visited.filter(doneToday).length}개사 입력` : `방문 표시 없음 · 예정 ${rows.length}개사`}
+                  {!rows.length ? "방문 기업 없음" : visited.length ? `방문 ${visited.length}개사 중 ${visited.filter((r) => doneToday(team, r)).length}개사 입력` : `방문 표시 없음 · 예정 ${rows.length}개사`}
                 </span>
               </p>
               <ul className="m-0 list-none p-0">

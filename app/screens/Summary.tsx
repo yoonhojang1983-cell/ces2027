@@ -7,6 +7,7 @@ import { useNav } from "../lib/nav";
 import { allCompanies, focusDate } from "../lib/plan";
 import { lvNow } from "../lib/time";
 import { useApp } from "../lib/store";
+import { PaperShelf } from "./DayPapers";
 import { editCapture, flush } from "../lib/sync";
 
 export const KIND: Record<Capture["kind"], string> = { photo: "사진", doc: "문서", card: "명함", memo: "메모", video: "영상", tiro: "녹음(Tiro)", receipt: "영수증" };
@@ -62,6 +63,8 @@ export function Summary() {
           브리핑 열기
         </Button>
       </Section>
+
+      <PaperShelf />
 
       <Section title={`내 기록 ${live.length}건`}>
         {live.length === 0 ? (

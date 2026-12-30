@@ -21,7 +21,8 @@ import { CHECK_KINDS, useChecks, useTeamArrival } from "../lib/checkins";
 import { useVisitNow } from "../lib/visit";
 import { CaptureRow } from "../components/CaptureRow";
 import { eul } from "../lib/josa";
-import { RescoreSection } from "./Rescore";
+import { DayPapers } from "./DayPapers";
+import { RescoreSection, useDayScores } from "./Rescore";
 
 const VISIT = new Set(["방문", "필수", "투어"]);
 
@@ -68,7 +69,7 @@ function apart(a: { lat: number; lng: number }, b: { lat: number; lng: number })
 
 const MODES: { m: Mode; title: string; sub: string }[] = [
   { m: "field", title: "현장", sub: "동선·체크인" },
-  { m: "review", title: "정리", sub: "보내기·요약" },
+  { m: "review", title: "정리", sub: "회의·일지" },
 ];
 
 /** Field or review: a slim switch that says what each is for, so nobody has to press it to find out. */
@@ -434,6 +435,7 @@ function Review({ day }: { day: Day }) {
   const nav = useNav();
   const { mates } = useMates();
   const v = day.view!;
+  const scores = useDayScores(v.date);
   const { checks } = useChecks();
   const arrival = useTeamArrival(checks);
   const stops = useMemo(() => (base && seed ? placeStops(base, seed, v.stops) : []), [base, seed, v.stops]);
@@ -447,6 +449,7 @@ function Review({ day }: { day: Day }) {
   const tomorrow = dates[dates.indexOf(v.date) + 1];
   const nextItems = tomorrow ? daySchedule(seed!, me!.team, tomorrow).slice(0, 3) : [];
   const photos = today.filter((c) => c.thumb).slice(0, 8);
+  const visitedCos = ["A", "B"].flatMap((t) => scores.rowsOf(t).filter((r) => r.visited).map((r) => [t, r] as const));
 
   return (
     <div className="bleed flex flex-col">
@@ -525,6 +528,9 @@ function Review({ day }: { day: Day }) {
         </section>
 
         <RescoreSection date={v.date} />
+
+        {/* The meeting is over: close the day, and the log (after the last day, the trip report) is written on the admin's PC. */}
+        <DayPapers date={v.date} visited={visitedCos.length} scored={visitedCos.filter(([t, r]) => scores.doneToday(t, r)).length} waiting={sync.waiting} />
 
         {photos.length > 0 && (
           <section aria-label="오늘 찍은 사진">

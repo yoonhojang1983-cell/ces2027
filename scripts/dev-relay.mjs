@@ -36,6 +36,8 @@ export function memoryStore(seedPath) {
   const tiro = [];
   const evals = new Map();
   const picks = new Map();
+  const papers = new Map();
+  const paperKey = (what, practice) => (practice ? "practice:" : "") + what;
   const seed = () => JSON.parse(readFileSync(seedPath, "utf8"));
   return {
     _captures: captures,
@@ -121,6 +123,16 @@ export function memoryStore(seedPath) {
       return true;
     },
     addTiro: (t) => tiro.push(t),
+    _papers: papers, // tests and demos put finished files here, as the admin PC would
+    closeDay: (what, practice, mark) => papers.set(paperKey(what, practice), { files: {}, ...papers.get(paperKey(what, practice)), close: mark }),
+    dayPapers: (what, practice) => {
+      const p = papers.get(paperKey(what, practice));
+      return { close: p?.close ?? null, state: p?.state ?? null, files: Object.keys(p?.files ?? {}) };
+    },
+    dayPaper: (what, practice, name) => {
+      const data = papers.get(paperKey(what, practice))?.files[name];
+      return data === undefined ? null : { data };
+    },
   };
 }
 

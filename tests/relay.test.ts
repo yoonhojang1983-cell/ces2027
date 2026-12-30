@@ -361,4 +361,33 @@ describe.skipIf(!has)("relay core", () => {
     expect(b("eval.save", { ...score, key: k2 }).ok).toBe(true);
     expect(revOf()).toBe(k2);
   });
+
+  it("lets a leader close the day and everyone read the finished papers", () => {
+    const { login, as, store } = setup();
+    const lead = as(login("M03"));
+    const b = as(login("M05"));
+    expect(b("day.papers", { what: "1/7" })).toEqual({ ok: true, close: undefined, state: undefined, files: [] });
+    expect(b("day.close", { what: "1/7", key: key() }).error).toBe("forbidden");
+    expect(lead("day.close", { what: "1/7" }).error).toBe("bad_request"); // no key
+    for (const what of ["2/7", "1/70", "../x", "", undefined]) expect(lead("day.close", { what, key: key() }).error).toBe("bad_request");
+    expect(lead("day.close", { what: "1/7", tiro: "javascript:alert(1)", key: key() }).error).toBe("bad_request");
+    const rev = key();
+    expect(lead("day.close", { what: "1/7", tiro: "https://tiro.example/n/1", key: rev }).ok).toBe(true);
+    expect(b("day.papers", { what: "1/7" }).close).toEqual({ at: IN_TRIP, by: "M03" }); // the link and the note go to leaders only
+    expect(lead("day.papers", { what: "1/7" }).close).toEqual({ at: IN_TRIP, by: "M03", tiro: "https://tiro.example/n/1", note: "" });
+    // The state and the files come from the admin PC; a state about an older closing is not shown.
+    const p = store._papers.get("1/7");
+    p.state = { rev: "older", state: "done", at: 1 };
+    expect(b("day.papers", { what: "1/7" }).state).toBeUndefined();
+    p.state = { rev, state: "done", at: 1, note: "녹음 없음" };
+    p.files = { "일지_0107_v1.pdf": "AAAA", "일지_0107_v2.hwpx": "BBBB", "일지_0107_v2.pdf": "CCCC", "journal.json": "x" };
+    const r = b("day.papers", { what: "1/7" });
+    expect(r.state).toEqual({ state: "done", at: 1, note: "녹음 없음" });
+    expect(r.files.map((f: { name: string }) => f.name)).toEqual(["일지_0107_v2.pdf", "일지_0107_v2.hwpx"]);
+    expect(b("day.paper", { what: "1/7", name: "일지_0107_v2.pdf" }).data).toBe("CCCC");
+    expect(b("day.paper", { what: "1/7", name: "journal.json" }).error).toBe("bad_request");
+    // A rehearsal before the trip is kept apart from the real day.
+    expect(setup(Date.UTC(2026, 11, 30)).as("x")("day.papers", { what: "1/7" }).error).toBe("auth");
+    expect(lead("day.close", { what: "report", key: key() }).ok).toBe(true);
+  });
 });

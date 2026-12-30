@@ -411,7 +411,7 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
                 </div>
               </div>
             )}
-            {lastPage && <p className="bs-sub" style={{ marginTop: "auto" }}>회의 녹음(Tiro)과 이 기록을 합쳐 {dateLabel(date)} 일지를 작성함.</p>}
+            {lastPage && <p className="bs-sub" style={{ marginTop: "auto" }}>회의 후 홈 › 정리 › '정리 완료'를 누르면 회의 녹음(Tiro)과 이 기록을 합쳐 {dateLabel(date)} 일지를 작성함.</p>}
           </div>
         ),
       });
