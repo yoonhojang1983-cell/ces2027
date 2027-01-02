@@ -6,9 +6,10 @@ import { flush, onSyncChange, startSync, syncState, type SyncState } from "./syn
 import { applyEdits, otherSchedule } from "./edits";
 import { mapsComplete } from "./ces";
 import { forgetExhibitors, type ExPack } from "./exhibitors";
+import { keptDocs, syncDocs, type DocState } from "./docs";
 import { settledEvals } from "./evals";
 import { enqueue, uid } from "./sync";
-import type { EvalRow, PickRow, MapBase, Member, News, OfficialMap, ScheduleEdit, Seed } from "./types";
+import type { EvalRow, PickRow, MapBase, Member, News, OfficialMap, ScheduleEdit, Seed, TripDoc } from "./types";
 
 export interface Settings {
   scale: 1 | 1.15 | 1.3;
@@ -43,7 +44,11 @@ interface Ctx {
   maps: OfficialMap[];
   /** "busy" while the maps are downloading, "failed" after a failed try (retryMaps tries again). */
   mapsState: "idle" | "busy" | "failed";
+  /** Tries every package again that is not here yet (maps, trip documents). */
   retryMaps: () => void;
+  /** The trip documents kept on this device, as they are here (id → description), and how the download of each stands. */
+  docs: Record<string, TripDoc>;
+  docsState: Record<string, DocState>;
   memberName: (id: string) => string;
   /** The relay no longer accepts this device's session (expired or revoked): sign in again, records stay. */
   relogin: boolean;
@@ -67,6 +72,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [photos, setPhotos] = useState<Record<string, string>>({});
   const [maps, setMaps] = useState<OfficialMap[]>([]);
   const [mapsState, setMapsState] = useState<"idle" | "busy" | "failed">("idle");
+  const [docs, setDocs] = useState<Record<string, TripDoc>>({});
+  const [docsState, setDocsState] = useState<Record<string, DocState>>({});
   // Bumped when the app comes back to the front (or on "다시 받기"), so a package that failed
   // or had not reached the relay yet is tried again; a stored current package is not fetched again.
   const [packTick, setPackTick] = useState(0);
@@ -90,6 +97,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setSeed(await getKv<Seed | null>("seed", null));
       setPhotos((await getKv<{ v: string; map: Record<string, string> } | null>("photos", null))?.map ?? {});
       setMaps((await getKv<{ v: string; list: OfficialMap[] } | null>("maps", null))?.list ?? []);
+      setDocs(await keptDocs());
       setNews(await getKv<News | null>("news", null));
       setMine(await getKv<ScheduleEdit[]>("myEdits", []));
       const saved = await getKv<Partial<Settings>>("settings", {});
@@ -200,6 +208,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
       gone = true;
     };
   }, [ready, me, seed?.mapsV, online, packTick]);
+
+  // The trip documents (about 4 MB each), same rule.
+  const docsKey = (seed?.docs ?? []).map((d) => d.id + d.v).join();
+  useEffect(() => {
+    if (!ready || !me || !seed || !navigator.onLine) return;
+    let gone = false;
+    void syncDocs(
+      seed.docs ?? [],
+      (id, s) => {
+        setDocsState(({ [id]: _old, ...rest }) => (s ? { ...rest, [id]: s } : rest));
+        if (!s) void keptDocs().then(setDocs); // also when the connection dropped right after it was stored
+      },
+      () => gone,
+    ).catch(() => !gone && setDocsState(Object.fromEntries((seed.docs ?? []).map((d) => [d.id, "failed" as const])))); // the device's own store failed
+    return () => {
+      gone = true;
+    };
+  }, [ready, me, docsKey, !!seed, online, packTick]);
 
   // The admin's schedule and company changes reach phones by themselves: when the app opens or
   // comes back to the front, the seed is fetched again if the copy here is over an hour old.
@@ -342,8 +368,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ ready, me, seed: merged, planSeed: seed, otherTeam, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos, maps, mapsState, retryMaps }),
-    [ready, me, merged, seed, otherTeam, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos, maps, mapsState, retryMaps],
+    () => ({ ready, me, seed: merged, planSeed: seed, otherTeam, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos, maps, mapsState, retryMaps, docs, docsState }),
+    [ready, me, merged, seed, otherTeam, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos, maps, mapsState, retryMaps, docs, docsState],
   );
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

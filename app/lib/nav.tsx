@@ -17,6 +17,9 @@ export type Overlay =
   | { kind: "editItem"; id?: string; date: string; visit?: boolean; arrive?: boolean }
   | { kind: "officialMap"; id: string }
   | { kind: "reference"; booth?: string } // other booths, the official maps and sites
+  | { kind: "docs" } // the trip documents
+  | { kind: "doc"; id: string }
+  | { kind: "docPage"; id: string; page: number } // one page, to zoom into
   | { kind: "booth"; id: string } // the records of one visit (a schedule item)
   | { kind: "brief"; date: string }
   | null;

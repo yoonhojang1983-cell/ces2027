@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as RPE } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as RPE, type ReactNode } from "react";
 import { BackKey } from "./ui";
 import { useApp } from "../lib/store";
 import { CES } from "../lib/ces";
@@ -12,15 +12,40 @@ interface View {
 
 type WheelSvg = SVGSVGElement & { _wheel?: (e: WheelEvent) => void };
 
-/**
- * An official CES campus map kept on the device (its PDF pages as images), shown full screen so it
- * opens without internet. One finger drags, two fingers pinch, a double tap zooms in or back out.
- */
+/** An official CES campus map kept on the device (its PDF pages as images). */
 export function OfficialMapView({ id, onClose }: { id: string; onClose: () => void }) {
   const { maps } = useApp();
   const map = maps.find((m) => m.id === id);
-  const [pageNo, setPageNo] = useState(0);
-  const page = map?.pages[pageNo];
+  return (
+    <PageZoom
+      title={map ? `${map.label} 공식 지도` : "CES 공식 지도"}
+      pages={map?.pages}
+      onClose={onClose}
+      foot={
+        <a href={map?.pdf} target="_blank" rel="noopener noreferrer" className="pointer-events-auto inline-flex min-h-[2.75rem] items-center rounded-xl bg-white px-3 text-[0.9rem] font-bold text-ink no-underline shadow-[0_4px_14px_rgba(10,30,60,0.18)]">
+          원본 PDF(인터넷 필요)
+        </a>
+      }
+      empty={
+        <>
+          <p className="m-0 text-[1.05rem]">공식 지도를 아직 받지 못했어요. 인터넷에 연결된 상태로 앱을 한 번 열면 저장돼요.</p>
+          <a href={CES.maps} target="_blank" rel="noopener noreferrer" className="rounded-2xl bg-navy px-5 py-3 font-bold text-white no-underline">
+            CES 지도 페이지 열기(인터넷 필요)
+          </a>
+        </>
+      }
+    />
+  );
+}
+
+/**
+ * Pages kept on the device as images, one at a time and full screen, so they open without internet.
+ * One finger drags, two fingers pinch, a double tap zooms in or back out.
+ */
+export function PageZoom({ title, pages, start = 0, onClose, foot, empty }: { title: string; pages?: { w: number; h: number; src: string }[]; start?: number; onClose: () => void; foot?: ReactNode; empty?: ReactNode }) {
+  const [chosen, setPageNo] = useState(start);
+  const pageNo = pages?.length ? Math.min(chosen, pages.length - 1) : chosen; // a new version may have fewer pages
+  const page = pages?.[pageNo];
   const frame: View | null = page ? { x: 0, y: 0, w: page.w, h: page.h } : null;
   const [view, setViewState] = useState<View | null>(frame);
   const [hint, setHint] = useState(true);
@@ -162,15 +187,15 @@ export function OfficialMapView({ id, onClose }: { id: string; onClose: () => vo
   };
 
   const btn = "flex h-12 min-w-12 items-center justify-center rounded-2xl bg-white px-3 text-[1.15rem] font-bold text-navy shadow-[0_4px_14px_rgba(10,30,60,0.22)]";
-  const title = map ? `${map.label} 공식 지도` : "CES 공식 지도";
+  const count = pages?.length ?? 0;
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-[#eef1f5]" role="dialog" aria-modal="true" aria-label={title}>
       <header className="safe-top flex items-center gap-1 bg-night px-2 py-2 text-white">
         <BackKey />
         <h1 className="m-0 min-w-0 flex-1 truncate text-[1.2rem] font-bold">{title}</h1>
-        {map && map.pages.length > 1 && (
+        {count > 1 && count <= 4 && (
           <div className="flex gap-1" role="group" aria-label="쪽 선택">
-            {map.pages.map((_, i) => (
+            {pages!.map((_, i) => (
               <button key={i} onClick={() => setPageNo(i)} aria-pressed={i === pageNo} className={`min-h-[2.75rem] rounded-xl px-3 font-bold ${i === pageNo ? "bg-white text-navy" : "text-white/80 ring-1 ring-inset ring-white/30"}`}>
                 {i + 1}쪽
               </button>
@@ -195,7 +220,7 @@ export function OfficialMapView({ id, onClose }: { id: string; onClose: () => vo
             onPointerCancel={(e) => release(e, true)}
             onLostPointerCapture={(e) => release(e, true)}
             role="img"
-            aria-label={`${title}${map!.pages.length > 1 ? ` ${pageNo + 1}쪽` : ""}`}
+            aria-label={`${title}${count > 1 ? ` ${pageNo + 1}쪽` : ""}`}
           >
             <image href={page.src} x={0} y={0} width={page.w} height={page.h} />
           </svg>
@@ -205,10 +230,21 @@ export function OfficialMapView({ id, onClose }: { id: string; onClose: () => vo
             </p>
           )}
           <div className="safe-bottom pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-3 p-4">
-            <a href={map!.pdf} target="_blank" rel="noopener noreferrer" className="pointer-events-auto inline-flex min-h-[2.75rem] items-center rounded-xl bg-white px-3 text-[0.9rem] font-bold text-ink no-underline shadow-[0_4px_14px_rgba(10,30,60,0.18)]">
-              원본 PDF(인터넷 필요)
-            </a>
-            <div className="pointer-events-auto flex flex-col gap-2">
+            {foot}
+            {count > 4 && (
+              <div className="pointer-events-auto flex items-center gap-2" role="group" aria-label="쪽 이동">
+                <button className={`${btn} disabled:text-navy/30`} disabled={!pageNo} onClick={() => setPageNo(pageNo - 1)} aria-label="앞 쪽">
+                  ‹
+                </button>
+                <span className="num rounded-full bg-white px-3 py-1.5 text-[0.95rem] font-bold text-navy shadow-[0_4px_14px_rgba(10,30,60,0.18)]" aria-live="polite">
+                  {pageNo + 1}/{count}
+                </span>
+                <button className={`${btn} disabled:text-navy/30`} disabled={pageNo === count - 1} onClick={() => setPageNo(pageNo + 1)} aria-label="다음 쪽">
+                  ›
+                </button>
+              </div>
+            )}
+            <div className="pointer-events-auto ml-auto flex flex-col gap-2">
               <button className={btn} onClick={() => zoom(0.6)} aria-label="확대">
                 +
               </button>
@@ -222,12 +258,7 @@ export function OfficialMapView({ id, onClose }: { id: string; onClose: () => vo
           </div>
         </div>
       ) : (
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">
-          <p className="m-0 text-[1.05rem]">공식 지도를 아직 받지 못했어요. 인터넷에 연결된 상태로 앱을 한 번 열면 저장돼요.</p>
-          <a href={CES.maps} target="_blank" rel="noopener noreferrer" className="rounded-2xl bg-navy px-5 py-3 font-bold text-white no-underline">
-            CES 지도 페이지 열기(인터넷 필요)
-          </a>
-        </div>
+        <div className="flex flex-1 flex-col items-center justify-center gap-4 p-6 text-center">{empty}</div>
       )}
     </div>
   );

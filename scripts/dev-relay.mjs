@@ -46,6 +46,11 @@ export function memoryStore(seedPath) {
     photos: () => pack(join(dirname(seedPath), "photos.json"), {}),
     maps: () => pack(join(dirname(seedPath), "maps.json"), []),
     exhibitors: () => pack(join(dirname(seedPath), "exhibitors.json"), { rows: [] }),
+    doc: (id) => pack(join(dirname(seedPath), `doc_${id}.json`), null),
+    docFile: (id, type) => {
+      const p = join(dirname(seedPath), `doc_${id}.${type}`);
+      return existsSync(p) ? { data: readFileSync(p).toString("base64") } : null;
+    },
     hash: (s) => createHash("sha256").update(s).digest("hex"),
     newToken: () => randomUUID() + randomUUID(),
     getSession: (h) => sessions.get(h) ?? null,

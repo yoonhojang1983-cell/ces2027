@@ -113,6 +113,19 @@ export interface Seed {
   photosV?: string; // version of the company photo package (relay action "photos")
   mapsV?: string; // version of the official campus map package (relay action "maps")
   exhibitorsV?: string; // version of the full CES exhibitor directory (relay action "exhibitors")
+  docs?: TripDoc[]; // the trip documents kept on the device (relay actions "doc" and "doc.file")
+}
+
+/** A trip document as the seed lists it. Its pages come apart, as one package per document. */
+export interface TripDoc {
+  id: string;
+  title: string;
+  date: string; // YYYY-MM-DD, the day this version was made
+  pages: number;
+  size: number; // bytes to download
+  v: string;
+  sections: [string, number][]; // [label, page from 1]
+  file: { name: string; type: "pdf" | "hwpx"; size: number }; // the original
 }
 
 /** An official CES campus map kept on the device: its PDF pages as images. */

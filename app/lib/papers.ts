@@ -32,7 +32,7 @@ export function papersView(what: string, p: Papers | null, now: number): { step:
 
 const MIME = { pdf: "application/pdf", hwpx: "application/hwp+zip" };
 
-export function saveFile(file: Paper, base64: string) {
+export function saveFile(file: Pick<Paper, "name" | "type">, base64: string) {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   const url = URL.createObjectURL(new Blob([bytes], { type: MIME[file.type] }));
   const a = document.createElement("a");

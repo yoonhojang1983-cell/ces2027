@@ -23,6 +23,7 @@ import { endVisit } from "../components/VisitEnd";
 import { withDayBooths } from "../lib/dayBooths";
 import { memoOf } from "../lib/memo";
 import { BoothRecordKey, oneBooth, openRecords, targetOf } from "./BoothRecord";
+import { DocsEntry } from "./Docs";
 import { MapView } from "./MapView";
 
 const VIEWS: [PlanView, string, string][] = [
@@ -255,6 +256,7 @@ export function Plan() {
                 </section>
               ) : null;
             })()}
+            <DocsEntry />
           </div>
           </div>
         </div>

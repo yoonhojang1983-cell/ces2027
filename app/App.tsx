@@ -24,6 +24,7 @@ import { Settings } from "./screens/Settings";
 import { Sos } from "./screens/Sos";
 import { sendSentence, Summary } from "./screens/Summary";
 import { Plan, RouteMapFull } from "./screens/Plan";
+import { DocPageView, Docs, DocView } from "./screens/Docs";
 import { Reference } from "./screens/Reference";
 import { OfficialMapView } from "./components/OfficialMap";
 import { EditItem } from "./screens/EditItem";
@@ -399,6 +400,9 @@ function Shell() {
       {overlay?.kind === "routeMap" && <RouteMapFull date={overlay.date} team={overlay.team} onClose={close} />}
       {overlay?.kind === "officialMap" && <OfficialMapView key={overlay.id} id={overlay.id} onClose={close} />}
       {overlay?.kind === "reference" && <Reference booth={overlay.booth} keep={keptBy(overlay)} onClose={close} />}
+      {overlay?.kind === "docs" && <Docs onClose={close} />}
+      {overlay?.kind === "doc" && <DocView key={overlay.id} id={overlay.id} keep={keptBy(overlay)} onClose={close} />}
+      {overlay?.kind === "docPage" && <DocPageView id={overlay.id} page={overlay.page} onClose={close} />}
       {overlay?.kind === "editItem" && <EditItem id={overlay.id} date={overlay.date} visit={overlay.visit} arrive={overlay.arrive} onClose={close} />}
       {overlay?.kind === "booth" && <BoothRecord key={overlay.id} id={overlay.id} onClose={close} />}
       {overlay?.kind === "brief" && <Brief date={overlay.date} onClose={close} />}

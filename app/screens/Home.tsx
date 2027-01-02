@@ -29,6 +29,7 @@ import { memoOf } from "../lib/memo";
 import { oneBooth, targetOf } from "./BoothRecord";
 import { eul } from "../lib/josa";
 import { DayPapers } from "./DayPapers";
+import { DocsEntry } from "./Docs";
 import { RescoreSection, useDayScores } from "./Rescore";
 
 const VISIT = new Set(["방문", "필수", "투어"]);
@@ -364,6 +365,8 @@ function Field({ day }: { day: Day }) {
             <span className="block truncate text-[0.88rem] text-muted">{mainStop ? `${mainStop.key === "hotel" ? "호텔" : mainStop.name} 주변` : "지금 있는 곳 주변"} · 걸어서 몇 분인지 보여요</span>
           </span>
         </button>
+
+        <DocsEntry />
 
         {later.length > 0 && (
           <section className="rounded-[22px] bg-white px-5 py-3 card-edge">
