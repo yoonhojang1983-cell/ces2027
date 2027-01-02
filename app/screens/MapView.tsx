@@ -7,15 +7,16 @@ import { ago, sendShareOff, shareStatusText } from "../lib/location";
 import { useNav } from "../lib/nav";
 import { allCompanies, boothOrder, buildingCenter, daySchedule, endOf, focusDate, googleWalkUrl, toLatLng, toXY } from "../lib/plan";
 import { useLiveQuery } from "../lib/live";
-import { db, getKv, setKv } from "../lib/db";
-import { nextCaptureId, saveCapture } from "../lib/sync";
+import { getKv, setKv } from "../lib/db";
+import { nextCaptureId, saveCapture, trashCaptures } from "../lib/sync";
 import { haptic } from "../lib/haptic";
 import { toast } from "../components/ui";
 import type { Company } from "../lib/types";
 import { useApp } from "../lib/store";
 import { hhmm, lvNow } from "../lib/time";
 import { useWakeLock } from "../lib/wake";
-import { openRecords } from "./BoothRecord";
+import { endVisit } from "../components/VisitEnd";
+import { oneBooth, openRecords, targetOf } from "./BoothRecord";
 
 type View = { x: number; y: number; w: number; h: number };
 
@@ -276,7 +277,7 @@ export function MapView({ date }: { date?: string } = {}) {
     if (cur[p.num]) {
       const { [p.num]: old, ...rest } = cur;
       await setKv("boothVisits", rest);
-      if (old.captureId) await db.captures.update(old.captureId, { deletedAt: Date.now() });
+      if (old.captureId) await trashCaptures([old.captureId]);
       toast(`부스 ${p.num} 방문 표시를 지웠어요.`);
       return;
     }
@@ -700,7 +701,7 @@ export function MapView({ date }: { date?: string } = {}) {
                     도착 체크인
                   </Button>
                 ) : !arr.left ? (
-                  <Button onClick={() => void check(ord.item, "leave")}>방문 끝</Button>
+                  <Button onClick={() => void (oneBooth(ord.item) ? endVisit(targetOf(ord.item, who), () => check(ord.item, "leave")) : check(ord.item, "leave"))}>방문 끝</Button>
                 ) : (
                   <Button tone="secondary" disabled>
                     마침 <span className="num">{hhmm(lvNow(arr.left).minutes)}</span>

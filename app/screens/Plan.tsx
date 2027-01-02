@@ -18,7 +18,10 @@ import { CHECK_KINDS, useChecks, useTeamArrival } from "../lib/checkins";
 import { changeText } from "../lib/edits";
 import { useVisitNow } from "../lib/visit";
 import { useRecordCounter } from "../components/CaptureRow";
-import { BoothRecordKey, openRecords, targetOf } from "./BoothRecord";
+import { MemoNote } from "../components/MemoNote";
+import { endVisit } from "../components/VisitEnd";
+import { memoOf } from "../lib/memo";
+import { BoothRecordKey, oneBooth, openRecords, targetOf } from "./BoothRecord";
 import { MapView } from "./MapView";
 
 const VIEWS: [PlanView, string, string][] = [
@@ -412,6 +415,7 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
                             .reduce<ReactNode[]>((acc, x, i) => (i ? [...acc, " ", x] : [x]), [])}
                         </span>
                         {c?.short && <span className="mt-0.5 block text-[0.92rem]">{c.short}</span>}
+                        {memoOf(s) && !s.cancelled && <MemoNote text={memoOf(s)!} className="mt-1.5" />}
                         {s.edited && (
                           <span className="mt-1 flex items-start gap-1 text-[0.84rem] font-semibold leading-snug text-[#b0480c]">
                             <Icon name="edit" size={13} className="mt-[3px] shrink-0" />
@@ -461,7 +465,7 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
                             마침 <span className="num ml-1">{hhmm(lvNow(arr.left).minutes)}</span>
                           </span>
                         ) : (
-                          <button onClick={() => check(s, "leave")} className="btn-primary inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[0.86rem] font-bold" aria-label={`${s.title} 방문 끝`}>
+                          <button onClick={() => void (oneBooth(s) ? endVisit(targetOf(s, c), () => check(s, "leave")) : check(s, "leave"))} className="btn-primary inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[0.86rem] font-bold" aria-label={`${s.title} 방문 끝`}>
                             방문 끝
                           </button>
                         ))}

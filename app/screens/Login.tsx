@@ -1,3 +1,4 @@
+import { isIOS } from "../lib/files";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../components/ui";
 import { call, RelayError } from "../lib/relay";
@@ -111,6 +112,7 @@ export function Login({ again = false }: { again?: boolean }) {
         ) : CLIENT_ID ? (
           <div className="flex flex-col items-center gap-3">
             <div ref={btn} className="w-full" />
+            {isIOS() && gis === "ready" && <p className="m-0 text-center text-[0.92rem] text-muted">아이폰에서 로그인 창이 열리지 않거나 넘어가지 않으면, Safari에서 이 주소를 열고 [설치 없이 바로 열기]로 써 주세요.</p>}
             {gis === "loading" && <p className="m-0 text-muted">로그인 단추를 불러오는 중이에요…</p>}
             {gis === "failed" && (
               <>

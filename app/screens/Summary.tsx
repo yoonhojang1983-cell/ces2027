@@ -7,17 +7,21 @@ import { useNav } from "../lib/nav";
 import { allCompanies, focusDate } from "../lib/plan";
 import { lvNow } from "../lib/time";
 import { useApp } from "../lib/store";
+import { WifiSend } from "../components/WifiSend";
+import { isIOS, onMobileData, wifiSaid } from "../lib/files";
 import { PaperShelf } from "./DayPapers";
-import { editCapture, flush } from "../lib/sync";
+import { editCapture, flush, trashCaptures } from "../lib/sync";
 
-export const KIND: Record<Capture["kind"], string> = { photo: "사진", doc: "문서", card: "명함", memo: "메모", video: "영상", tiro: "녹음(Tiro)", receipt: "영수증" };
+export const KIND: Record<Capture["kind"], string> = { photo: "사진", doc: "문서", card: "명함", memo: "메모", video: "영상", audio: "음성", tiro: "회의 녹음", receipt: "영수증" };
 const WEEK = 7 * 864e5;
 
 export function sendSentence(waiting: number, sent: number, online: boolean, originals: number) {
   if (!online) return waiting ? `인터넷 없음 · ${waiting}건은 연결되면 보낼게요` : "인터넷 없음 · 기록은 휴대폰에 먼저 저장돼요";
   if (waiting === 0) {
     if (sent === 0) return "아직 보낸 기록이 없어요";
-    return originals ? `모두 보냈어요. 사진 원본 ${originals}장은 Wi-Fi에서 보낼게요` : "모두 보냈어요";
+    if (!originals) return "모두 보냈어요";
+    if (isIOS() && !wifiSaid()) return `큰 파일 ${originals}건은 Wi-Fi에서 [큰 파일 보내기]를 눌러 주세요`;
+    return onMobileData() ? `모두 보냈어요. 큰 파일 ${originals}건은 Wi-Fi에서 보낼게요` : `큰 파일 ${originals}건을 보내는 중이에요`;
   }
   // "waiting" also counts check-ins and confirmations, so this line does not call them all records.
   return sent ? `${sent}건 보냄 · ${waiting}건 보내는 중이에요` : `${waiting}건 보내는 중이에요`;
@@ -36,8 +40,8 @@ export function Summary() {
   const open = live.find((c) => c.id === openId);
 
   async function remove(c: Capture) {
-    await db.captures.update(c.id, { deletedAt: Date.now() });
-    toast("휴지통으로 옮겼어요. 7일 안에 되살릴 수 있어요.", () => void db.captures.update(c.id, { deletedAt: undefined }));
+    await trashCaptures([c.id]);
+    toast("휴지통으로 옮겼어요. 7일 안에 되살릴 수 있어요.", () => void trashCaptures([c.id], false));
   }
 
   async function sendNow() {
@@ -55,6 +59,9 @@ export function Summary() {
         <Button tone="secondary" disabled={!online || sync.waiting === 0 || sending} onClick={sendNow}>
           {sending ? "보내는 중…" : "지금 보내기"}
         </Button>
+        <div className="mt-2 empty:hidden">
+          <WifiSend />
+        </div>
       </Section>
 
       <Section title="회의 브리핑">
@@ -106,7 +113,7 @@ export function Summary() {
                 <span className="truncate">
                   {KIND[c.kind]} · {c.companyName ?? "기업 미정"}
                 </span>
-                <Button tone="secondary" onClick={() => db.captures.update(c.id, { deletedAt: undefined })}>
+                <Button tone="secondary" onClick={() => void trashCaptures([c.id], false)}>
                   되살리기
                 </Button>
               </li>
@@ -126,8 +133,9 @@ export function CaptureSheet({ c, onClose }: { c: Capture; onClose: () => void }
   const companies = useMemo(() => (seed ? allCompanies(seed).sort((a, b) => a.name.localeCompare(b.name)) : []), [seed]);
   const [companyId, setCompanyId] = useState(c.companyId ?? "");
   const [memo, setMemo] = useState(c.memo ?? "");
-  const image = useMemo(() => (c.blob && c.blob.type.startsWith("image/") ? URL.createObjectURL(c.blob) : ""), [c.blob]);
-  useEffect(() => () => (image ? URL.revokeObjectURL(image) : undefined), [image]);
+  const media = c.blob?.type.match(/^(image|audio|video)\//)?.[1];
+  const src = useMemo(() => (c.blob && media ? URL.createObjectURL(c.blob) : ""), [c.blob, media]);
+  useEffect(() => () => (src ? URL.revokeObjectURL(src) : undefined), [src]);
   const changed = companyId !== (c.companyId ?? "") || memo !== (c.memo ?? "");
 
   async function save() {
@@ -139,7 +147,9 @@ export function CaptureSheet({ c, onClose }: { c: Capture; onClose: () => void }
 
   return (
     <Sheet title={`${KIND[c.kind]} 기록`} onClose={onClose}>
-      {image && <img src={image} alt="기록한 사진" className="max-h-[50vh] w-full rounded-2xl bg-white object-contain" />}
+      {media === "image" && <img src={src} alt="기록한 사진" className="max-h-[50vh] w-full rounded-2xl bg-white object-contain" />}
+      {media === "video" && <video src={src} controls playsInline className="max-h-[50vh] w-full rounded-2xl bg-night" />}
+      {media === "audio" && <audio src={src} controls className="w-full" />}
       {c.url && (
         <Section title="링크">
           <a href={c.url} target="_blank" rel="noopener noreferrer" className="break-all font-bold text-navy">
@@ -147,7 +157,7 @@ export function CaptureSheet({ c, onClose }: { c: Capture; onClose: () => void }
           </a>
         </Section>
       )}
-      {c.fileName && !image && <Section title="파일">{c.fileName}</Section>}
+      {c.fileName && media !== "image" && <Section title="파일">{c.fileName}</Section>}
       <Section title="어느 기업 기록인가요?">
         <select value={companyId} onChange={(e) => setCompanyId(e.target.value)} className="min-h-[3.1rem] w-full rounded-2xl bg-white card-edge px-3 text-base">
           <option value="">나중에 정할게요</option>

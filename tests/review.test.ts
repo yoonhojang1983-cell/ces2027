@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 // The trip clock reads localStorage on load.
 vi.hoisted(() => {
@@ -31,6 +31,10 @@ const seed = {
     { id: "S9", date: "1/8", team: "A", kind: "방문", start: "09:00", minutes: 30, title: "Test Co Three", place: "" },
   ],
 } as unknown as Seed;
+
+// "Has its time come?" depends on today: the evening after the last trip day, whenever the tests run.
+beforeAll(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2027, 0, 10, 6) }));
+afterAll(() => void vi.useRealTimers());
 
 const T = (h: number, m: number) => Date.UTC(2027, 0, 7, h + 8, m);
 const rec = (id: string, member: string, at: number, more: Partial<ReviewCapture> = {}): ReviewCapture => ({ id: `0107-${member}-x-${id}`, member, kind: "memo", createdAt: at, ...more });

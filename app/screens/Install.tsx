@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Button } from "../components/ui";
+import { isIOS } from "../lib/files";
 import { browserKind, canPrompt, chromeIntentUrl, isAndroid, onInstallChange, promptInstall, wasInstalledHere } from "../lib/install";
 
 // The install link and the app share one address (design 16.2). A browser visit shows this page;
@@ -12,6 +13,8 @@ export function Install({ onOpen }: { onOpen: () => void }) {
 
   const kind = browserKind();
   const android = isAndroid();
+  const ios = isIOS();
+  const phone = android || ios;
   const wrongBrowser = android && (kind === "kakao" || kind === "samsung");
   const ready = canPrompt();
   const already = wasInstalledHere() && !ready;
@@ -42,7 +45,7 @@ export function Install({ onOpen }: { onOpen: () => void }) {
         <div className="flex flex-col gap-2">
           <h1 className="m-0 text-[1.8rem] font-bold">CES 2027 어시스턴트</h1>
           <p className="m-0 text-[1.05rem] leading-relaxed text-white/85">
-            단추를 한 번 누르면 {android ? "홈 화면" : "바탕화면"}에 아이콘이 생겨요.
+            {ios ? "아래 순서대로 하면 홈 화면에 아이콘이 생겨요." : `단추를 한 번 누르면 ${phone ? "홈 화면" : "바탕화면"}에 아이콘이 생겨요.`}
           </p>
         </div>
 
@@ -62,13 +65,29 @@ export function Install({ onOpen }: { onOpen: () => void }) {
           </div>
         )}
 
+        {ios && (
+          <div className="flex w-full flex-col gap-3 rounded-3xl bg-white p-5 text-left text-ink">
+            <p className="m-0 font-bold">아이폰은 이렇게 설치해 주세요</p>
+            <ol className="m-0 list-decimal flex flex-col gap-2 pl-5">
+              {kind === "kakao" && <li>카카오톡 안에서는 설치할 수 없어요. 아래 [주소 복사]를 누르고 Safari 주소창에 붙여 넣어 열어 주세요.</li>}
+              <li>Safari의 [공유](네모에서 화살표가 나오는 모양)를 눌러요.</li>
+              <li>목록을 내려 [홈 화면에 추가] → [추가]를 눌러요.</li>
+              <li>홈 화면의 CES 2027 아이콘으로 열어 로그인해요.</li>
+            </ol>
+            <button onClick={copy} className="min-h-[3.1rem] rounded-2xl border-2 border-navy font-bold text-navy">
+              {copied ? "주소를 복사했어요" : "주소 복사"}
+            </button>
+            {copyFailed && <p className="m-0 select-all break-all rounded-xl bg-paper p-3 font-bold">{address}</p>}
+          </div>
+        )}
+
         {done ? (
           <div className="flex w-full flex-col gap-3 rounded-3xl bg-white p-5 text-ink">
             <p className="m-0 text-[1.1rem] font-bold">설치했어요.</p>
             <p className="m-0 text-muted">아이콘이 생기기까지 10~20초 걸릴 수 있어요. 이제부터는 아이콘으로 열어 주세요.</p>
           </div>
         ) : (
-          !wrongBrowser && (
+          !wrongBrowser && !ios && (
             <div className="flex w-full flex-col gap-3">
               {already && <p className="m-0 rounded-2xl bg-white/10 p-4">이미 설치했어요. 아이콘으로 열거나 아래 [바로 열기]를 눌러 주세요.</p>}
               {ready ? (

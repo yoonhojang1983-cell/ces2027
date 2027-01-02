@@ -32,6 +32,7 @@ export async function resizeImage(blob: Blob, max: number, quality = 0.85): Prom
   canvas.width = Math.round(w * k);
   canvas.height = Math.round(h * k);
   canvas.getContext("2d")!.drawImage(img, 0, 0, canvas.width, canvas.height);
+  if ("close" in img) img.close(); // many pictures in a row: give the memory back at once
   return await new Promise((res, rej) => canvas.toBlob((b) => (b ? res(b) : rej(new Error("resize"))), "image/jpeg", quality));
 }
 
@@ -109,3 +110,24 @@ export function onMobileData() {
 
 export const MB = 1024 * 1024;
 export const DOC_LIMIT = 20 * MB;
+/** A video or a recording made with the phone's own app: about 1.5 to 3 minutes of full-HD video, hours of voice. */
+export const MEDIA_LIMIT = 200 * MB;
+
+/** iPhone and iPad (an iPad calls itself a Mac). */
+export const isIOS = (ua = navigator.userAgent, touch = navigator.maxTouchPoints || 0) => /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && touch > 1);
+
+// An iPhone never tells a web app whether it is on Wi-Fi, so its member says so once; that holds for two hours.
+// Kept outside the page: a locked iPhone may restart the app in the middle of a long upload.
+export const sayWifi = () => localStorage.setItem("wifiUntil", String(Date.now() + 2 * 3600_000));
+export const wifiSaid = () => Date.now() < Number(localStorage.getItem("wifiUntil") || 0);
+
+/** Should a video or recording of this size wait for Wi-Fi? */
+export const waitsForWifi = (size: number) => (onMobileData() ? size > 1.5 * MB : isIOS() && !wifiSaid() && size > 10 * MB);
+
+/** What a picked file is. Recorders differ in the type they give (iPhone: "audio/x-m4a", some phones: none), so the name counts first. */
+export function kindOfFile(f: { name: string; type: string }): "photo" | "video" | "audio" | "doc" {
+  if (/\.(m4a|mp3|wav|aac|amr|3ga|ogg|oga|opus|flac|caf|wma)$/i.test(f.name) || f.type.startsWith("audio/")) return "audio";
+  if (/\.(mp4|mov|m4v|3gp|webm|mkv|avi)$/i.test(f.name) || f.type.startsWith("video/")) return "video";
+  if (/\.(jpe?g|png|webp|heic|heif|gif|bmp)$/i.test(f.name) || f.type.startsWith("image/")) return "photo";
+  return "doc";
+}

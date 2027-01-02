@@ -21,7 +21,7 @@ import { RescoreSheet } from "./Rescore";
 const W = 1600;
 const H = 900;
 const LEADERS = new Set(["lead", "collector", "admin"]);
-const KIND: Record<string, string> = { photo: "사진", video: "영상", doc: "문서", memo: "메모", tiro: "녹음(Tiro)" };
+const KIND: Record<string, string> = { photo: "사진", video: "영상", doc: "문서", memo: "메모", audio: "음성", tiro: "회의 녹음" };
 const time = (ms?: number) => (ms ? hhmm(lvNow(ms).minutes) : "");
 const safeUrl = (u?: string) => (u && /^https:\/\//.test(u) ? u : undefined);
 /** Only pictures go into an image: a data URL of an image type, or this phone's own file. */
@@ -177,7 +177,7 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
                 [`${uniq}`, "방문 기업(개사)"],
                 [`${count("photo")}`, "사진"],
                 [`${count("video")}`, "영상"],
-                [`${count("memo") + count("doc") + count("tiro")}`, "메모·문서·녹음"],
+                [`${count("memo") + count("doc") + count("audio") + count("tiro")}`, "메모·문서·녹음"],
               ] as const
             ).map(([v, k]) => (
               <div key={k}><b className="num">{v}</b><span>{k}</span></div>
@@ -190,7 +190,7 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
     const recordsPanel = (list: ReviewCapture[], title: string, empty: string) => {
       const pics = list.filter((r) => (r.kind === "photo" || r.kind === "video") && (r.thumb || r.file || r.local));
       const words = list.filter((r) => !pics.includes(r));
-      const tally = (["photo", "video", "memo", "doc", "tiro"] as const).map((kd) => [KIND[kd], list.filter((r) => r.kind === kd).length] as const).filter(([, n]) => n);
+      const tally = (["photo", "video", "memo", "audio", "doc", "tiro"] as const).map((kd) => [KIND[kd], list.filter((r) => r.kind === kd).length] as const).filter(([, n]) => n);
       return (
         <div className="bs-panel bs-scroll">
           <h3 className="bs-h3">기록 {list.length}건{tally.length ? ` · ${tally.map(([n, c]) => `${n} ${c}`).join(" · ")}` : ""}</h3>
@@ -202,6 +202,8 @@ export function Brief({ date: first, onClose }: { date: string; onClose: () => v
                   <span className="w num">{time(r.createdAt)}<br />{name(r.member)}</span>
                   <span>
                     {r.kind === "doc" && <b className="mr-2">문서 {r.fileName ?? ""}</b>}
+                    {r.kind === "audio" && <Voice r={r} />}
+                    {r.kind === "video" && <b className="mr-2">영상</b>}
                     {r.kind === "tiro" && (safeUrl(r.url) ? <a href={safeUrl(r.url)} target="_blank" rel="noopener noreferrer" className="mr-2 font-bold text-navy">Tiro 녹음 열기</a> : <b className="mr-2">Tiro 녹음</b>)}
                     {r.memo}
                     {r.local && <span className="bs-tag">보내기 전</span>}
@@ -653,6 +655,39 @@ function Deck({ slides, at, go, onClose, bar, paused }: { slides: Slide[]; at: n
       <p className="bs-help bs-rotate no-print" style={{ fontWeight: 700, color: "var(--color-ink)" }}>휴대폰을 가로로 돌리면 장표가 크게 보여요.</p>
       <p className="bs-help no-print">← → 넘기기 · 화면을 옆으로 밀어도 넘어감 · F 전체 화면 · 사진을 누르면 크게 보임 · 기록은 20초마다 새로 불러옴</p>
     </div>
+  );
+}
+
+/** A voice memo in the briefing: played from this phone when it was recorded here, else fetched when asked for. */
+function Voice({ r }: { r: ReviewCapture }) {
+  const [src, setSrc] = useState("");
+  const [state, setState] = useState<"" | "load" | "fail">("");
+  useEffect(() => () => void (src.startsWith("blob:") && URL.revokeObjectURL(src)), [src]);
+  async function play() {
+    setState("load");
+    try {
+      const own = (await db.captures.get(r.id))?.blob;
+      const data = own ? URL.createObjectURL(own) : (await reviewFile(r.id)).data;
+      if (!data || !/^(blob:|data:audio\/[a-z0-9.+-]+;base64,)/.test(data)) throw new Error("no audio");
+      // As a blob: iPhones do not play a long data address.
+      if (!own) {
+        const [head, body] = data.split(",");
+        setSrc(URL.createObjectURL(new Blob([Uint8Array.from(atob(body), (x) => x.charCodeAt(0))], { type: head.slice(5).split(";")[0] })));
+      } else setSrc(data);
+      setState("");
+    } catch {
+      setState("fail");
+    }
+  }
+  const long = /_(.+)\.\w+$/.exec(r.fileName ?? "")?.[1];
+  if (src) return <audio src={src} controls autoPlay onError={() => (setSrc(""), setState("fail"))} className="my-1 block w-full max-w-md" />;
+  return (
+    <>
+      <button onClick={() => void play()} disabled={state === "load"} className="mr-2 inline-flex min-h-11 items-center gap-1.5 rounded-full px-3 font-bold text-navy ring-1 ring-inset ring-navy/20">
+        <Icon name="speaker" size={18} /> {state === "load" ? "불러오는 중…" : `음성 듣기${long ? ` ${long}` : ""}`}
+      </button>
+      {state === "fail" && <span className="mr-2 text-alert">{navigator.onLine ? "음성을 불러오지 못했어요." : "인터넷이 연결되면 들을 수 있어요."}</span>}
+    </>
   );
 }
 

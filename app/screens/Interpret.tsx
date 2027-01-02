@@ -5,6 +5,7 @@ import { nextCaptureId, saveCapture } from "../lib/sync";
 import { Icon } from "../components/Icon";
 import { Button, Section, Sheet, toast } from "../components/ui";
 import { CARDS, CARD_GROUPS } from "../data/cards";
+import { isIOS } from "../lib/files";
 import { isAndroid } from "../lib/install";
 
 // Opens the Google Translate app (no paid API, design 7.2). There may be no official link straight
@@ -37,16 +38,24 @@ export function Interpret({ onClose, openCards }: { onClose: () => void; openCar
         </span>
       </button>
       <Button tone="secondary" onClick={() => setHelp(!help)}>
-        갤럭시 통역 여는 법
+        {isIOS() ? "아이폰 번역 앱 쓰는 법" : "갤럭시 통역 여는 법"}
       </Button>
       {help && (
         <Section>
-          <ol className="m-0 flex flex-col gap-2 pl-5">
+          {isIOS() ? (
+            <ol className="m-0 list-decimal flex flex-col gap-2 pl-5">
+              <li>아이폰의 '번역' 앱을 열고 [대화]를 눌러요.</li>
+              <li>한국어와 영어를 고르고 마이크를 눌러 번갈아 말해요.</li>
+              <li>출국 전에 '번역' 앱에서 한국어·영어를 받아 두면 인터넷 없이 돼요.</li>
+            </ol>
+          ) : (
+          <ol className="m-0 list-decimal flex flex-col gap-2 pl-5">
             <li>화면 맨 위에서 아래로 두 번 쓸어내려 빠른 설정 창을 열어요.</li>
             <li>[통역] 단추를 눌러요. 없으면 연필 단추로 추가해요.</li>
             <li>화면을 반으로 나눠 상대방과 마주 보고 말해요.</li>
             <li>출국 전에 한국어·영어 언어 팩을 받아 두면 인터넷 없이 돼요.</li>
           </ol>
+          )}
         </Section>
       )}
     </Sheet>

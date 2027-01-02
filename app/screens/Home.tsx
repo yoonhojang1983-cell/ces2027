@@ -20,6 +20,12 @@ import { useWakeLock } from "../lib/wake";
 import { CHECK_KINDS, useChecks, useTeamArrival } from "../lib/checkins";
 import { useVisitNow } from "../lib/visit";
 import { CaptureRow } from "../components/CaptureRow";
+import { WifiSend } from "../components/WifiSend";
+import { openSheet, pick } from "../lib/capture";
+import { MemoNote } from "../components/MemoNote";
+import { endVisit } from "../components/VisitEnd";
+import { memoOf } from "../lib/memo";
+import { oneBooth, targetOf } from "./BoothRecord";
 import { eul } from "../lib/josa";
 import { DayPapers } from "./DayPapers";
 import { RescoreSection, useDayScores } from "./Rescore";
@@ -261,7 +267,7 @@ function Field({ day }: { day: Day }) {
                     </>
                   )}
                 </p>
-                {main.note && <p className="m-0 mt-1 text-[0.95rem] text-muted">{main.note}</p>}
+                {main.note && !memoOf(main) && <p className="m-0 mt-1 text-[0.95rem] text-muted">{main.note}</p>}
               </div>
               {mainStop && VENUE_ART[mainStop.key] && (
                 <span className="-mr-2 -mt-1 flex w-24 shrink-0 flex-col items-center gap-1">
@@ -273,6 +279,8 @@ function Field({ day }: { day: Day }) {
                 </span>
               )}
             </div>
+
+            {memoOf(main) && <MemoNote text={memoOf(main)!} className="mt-3" />}
 
             {!v.preview &&
               CHECK_KINDS.has(main.kind) &&
@@ -300,7 +308,7 @@ function Field({ day }: { day: Day }) {
                   <div className="mt-4">
                     <CaptureRow big target={{ companyId: company?.id, companyName: company?.name ?? main.title, scheduleId: main.id }} onList={() => nav.open({ kind: "booth", id: main.id })} />
                   </div>
-                  <Button big className="mt-3 w-full" onClick={() => check(main, "leave")}>
+                  <Button big className="mt-3 w-full" onClick={() => void (oneBooth(main) ? endVisit(targetOf(main, company), () => check(main, "leave")) : check(main, "leave"))}>
                     {hasNext ? "방문 끝 → 다음" : "방문 끝"}
                   </Button>
                 </>
@@ -545,19 +553,28 @@ function Review({ day }: { day: Day }) {
           </section>
         )}
 
-        <section className="flex items-center gap-4 rounded-[22px] bg-night p-4 text-white">
-          <img src={art("art/mode-review.webp")} alt="" className="h-20 w-20 shrink-0 rounded-2xl object-cover" />
-          <div className="min-w-0 flex-1">
-            <p className="m-0 font-bold">녹음과 기록 보내기</p>
-            <p className="m-0 text-[0.92rem] text-white/75">{sendSentence(sync.waiting, sync.sent, online, sync.originals)}</p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <Button tone="ghost" className="!min-h-[2.8rem] !text-[0.95rem]" onClick={() => nav.record()}>
-                Tiro 링크 등록
-              </Button>
-              <Button tone="ghost" className="!min-h-[2.8rem] !text-[0.95rem]" onClick={() => nav.setTab("summary")}>
-                보내기 확인
-              </Button>
+        <section className="rounded-[22px] bg-night p-4 text-white">
+          <div className="flex items-center gap-4">
+            <img src={art("art/mode-review.webp")} alt="" className="h-16 w-16 shrink-0 rounded-2xl object-cover" />
+            <div className="min-w-0 flex-1">
+              <p className="m-0 font-bold">오늘 찍고 녹음한 것 담기</p>
+              <p className="m-0 text-[0.92rem] text-white/75">{sendSentence(sync.waiting, sync.sent, online, sync.originals)}</p>
             </div>
+          </div>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <WifiSend ghost />
+            <Button tone="ghost" className="!min-h-[2.8rem] !text-[0.95rem]" onClick={() => pick("photo", {}, "album", { sort: true })}>
+              사진·영상 담기
+            </Button>
+            <Button tone="ghost" className="!min-h-[2.8rem] !text-[0.95rem]" onClick={() => pick("audio", {}, "album", { sort: true })}>
+              녹음 파일 담기
+            </Button>
+            <Button tone="ghost" className="!min-h-[2.8rem] !text-[0.95rem]" onClick={() => openSheet("tiro", {})}>
+              회의 녹음 링크
+            </Button>
+            <Button tone="ghost" className="!min-h-[2.8rem] !text-[0.95rem]" onClick={() => nav.setTab("summary")}>
+              보내기 확인
+            </Button>
           </div>
         </section>
 

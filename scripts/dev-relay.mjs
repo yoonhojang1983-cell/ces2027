@@ -110,12 +110,12 @@ export function memoryStore(seedPath) {
         if (c.bytes && bytes !== Number(c.bytes)) return "bad_size";
         chunks.delete(me.id + "/" + c.id + ":" + part);
       }
-      if (c.original) captures.set(c.id, { ...existing, originalBytes: bytes });
+      if (c.original) captures.set(c.id, { ...existing, originalBytes: bytes, fileId: existing.fileId || "dev-" + c.id, _data: existing._data || `data:${c.mime || "image/jpeg"};base64,` + lastFile.toString("base64") });
       else captures.set(c.id, { ...c, member: me.id, bytes, fileId: needsFile ? "dev-" + c.id : "", _data: needsFile ? `data:${c.mime || "image/jpeg"};base64,` + Buffer.from(lastFile).toString("base64") : "" });
       return true;
     },
     captures: () => [...captures.values()],
-    captureFile: (c) => ({ data: c.kind === "photo" ? c._data : c.thumb || "", view: "" }),
+    captureFile: (c) => ({ data: c.kind === "photo" || c.kind === "audio" ? c._data : c.thumb || "", view: "" }),
     updateCapture: (me, id, patch) => {
       const c = captures.get(id);
       if (!c || c.member !== me.id) return false;

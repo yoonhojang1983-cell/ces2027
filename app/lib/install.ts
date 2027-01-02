@@ -46,7 +46,8 @@ export function isStandalone() {
   return (
     matchMedia("(display-mode: standalone)").matches ||
     matchMedia("(display-mode: fullscreen)").matches ||
-    matchMedia("(display-mode: window-controls-overlay)").matches
+    matchMedia("(display-mode: window-controls-overlay)").matches ||
+    (navigator as unknown as { standalone?: boolean }).standalone === true // iPhone home screen
   );
 }
 

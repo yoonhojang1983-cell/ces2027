@@ -1,6 +1,6 @@
 import Dexie, { type Table } from "dexie";
 
-export type CaptureKind = "photo" | "doc" | "card" | "memo" | "video" | "tiro" | "receipt";
+export type CaptureKind = "photo" | "doc" | "card" | "memo" | "video" | "audio" | "tiro" | "receipt";
 
 export interface Capture {
   id: string; // e.g. 0107-M03-k7q-0042 (date, member, device, number); the same id is reused when resending
@@ -11,7 +11,7 @@ export interface Capture {
   companyName?: string;
   scheduleId?: string;
   memo?: string;
-  url?: string; // Tiro share link
+  url?: string; // Tiro share link of the evening meeting
   fileName?: string;
   mime?: string;
   size?: number;
@@ -19,11 +19,12 @@ export interface Capture {
   blob?: Blob; // original, kept on the device
   thumb?: string; // small data URL for lists
   state: "waiting" | "sending" | "sent" | "failed";
-  originalPending?: boolean; // resized copy sent on mobile data, original waits for Wi-Fi
-  sendPart?: "main" | "small"; // chosen at the first attempt and kept, so a retry sends the same bytes
+  originalPending?: boolean; // the resized photo (or only the words of a video or recording) was sent; the file itself follows, on Wi-Fi
+  sendPart?: "main" | "small" | "later"; // chosen at the first attempt and kept, so a retry sends the same bytes ("later": no file yet)
   sendBlob?: Blob; // the resized copy, when sendPart is "small"
   sentAt?: number;
   deletedAt?: number; // trash: restorable for 7 days
+  sentWords?: string; // company and memo as first handed to the relay; a later change is sent after it
 }
 
 export interface Outbox {

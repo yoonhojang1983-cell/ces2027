@@ -97,6 +97,9 @@ export function toast(text: string, undo?: () => void) {
   toastSet?.({ text, undo });
 }
 
+/** Takes the line away at once: something with buttons of its own appears in the same place. */
+export const clearToast = () => toastSet?.(null);
+
 export function ToastHost() {
   const [t, setT] = useState<Toast | null>(null);
   useEffect(() => {

@@ -74,7 +74,7 @@ export const scorable = (seed: Seed, b: Bundle) => !b.tour && !b.adhoc && seed.c
 export const normName = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
 
 const VISIT = new Set(["방문", "필수", "투어"]);
-const SHOWN = new Set(["photo", "video", "doc", "memo", "tiro"]);
+const SHOWN = new Set(["photo", "video", "doc", "memo", "audio", "tiro"]);
 
 /** "1/7" -> "0107-", the date part of a record id. */
 export const idPrefix = (date: string) => {

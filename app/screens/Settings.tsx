@@ -131,7 +131,7 @@ export function Settings({ onClose, update }: { onClose: () => void; update: Upd
           <div className="flex flex-col gap-3">
             <p className="m-0 font-bold">
               {sync.waiting > 0 || sync.originals > 0
-                ? `아직 보내지 않은 기록 ${sync.waiting}건${sync.originals ? `, 원본 사진 ${sync.originals}장` : ""}이 있어요. 로그아웃하면 이 기기에서 지워져요.`
+                ? `아직 보내지 않은 기록 ${sync.waiting}건${sync.originals ? `, 사진·영상·녹음 원본 ${sync.originals}건` : ""}이 있어요. 로그아웃하면 이 기기에서 지워져요.`
                 : "이 기기의 기록·공지 사본을 지우고 로그아웃해요."}
             </p>
             <div className="grid grid-cols-2 gap-2">

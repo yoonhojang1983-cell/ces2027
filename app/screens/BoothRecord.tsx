@@ -3,22 +3,24 @@
 import { useState } from "react";
 import { CaptureRow, useRecords } from "../components/CaptureRow";
 import { Icon } from "../components/Icon";
+import { MemoNote } from "../components/MemoNote";
 import { Button, Section, Sheet } from "../components/ui";
+import { endVisit } from "../components/VisitEnd";
 import type { Target } from "../lib/capture";
 import { CHECK_KINDS, useChecks, useTeamArrival } from "../lib/checkins";
+import { memoOf } from "../lib/memo";
 import { useNav, type Nav } from "../lib/nav";
 import { boothOf, companyForItem } from "../lib/plan";
 import { useApp } from "../lib/store";
 import { hhmm, lvNow } from "../lib/time";
 import type { Company, ScheduleItem } from "../lib/types";
-import { MoreForm } from "./Record";
 import { CaptureSheet, KIND } from "./Summary";
 
 /** What the records of a schedule item belong to; the same everywhere, so every screen counts alike. */
 export const targetOf = (s: ScheduleItem, c?: Company): Target => ({ companyId: c?.id, companyName: c?.name ?? s.title, scheduleId: s.id });
 
 /** One company at one booth. A tour or a shared session (orientation, free viewing) shows many or none. */
-const oneBooth = (s: ScheduleItem) => s.kind === "방문" || s.kind === "필수";
+export const oneBooth = (s: ScheduleItem) => s.kind === "방문" || s.kind === "필수";
 
 /** To the records of a visit. While a tour or a shared session runs the record tab opens instead, where
  *  the company on show is picked. */
@@ -56,7 +58,6 @@ export function BoothRecord({ id, onClose }: { id: string; onClose: () => void }
   const company = seed && item ? companyForItem(seed, item) : undefined;
   const target: Target = item ? targetOf(item, company) : { scheduleId: id };
   const records = useRecords(target);
-  const [more, setMore] = useState<"doc" | "video" | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const opened = records.find((r) => r.id === openId);
   if (!me) return null;
@@ -67,6 +68,8 @@ export function BoothRecord({ id, onClose }: { id: string; onClose: () => void }
       </Sheet>
     );
   const booth = boothOf(item.place);
+  const leave = () => check(item, "leave").then(onClose);
+  const finish = () => (oneBooth(item) ? endVisit(target, leave) : leave());
   const time = (ms: number) => <span className="num">{hhmm(lvNow(ms).minutes)}</span>;
 
   return (
@@ -97,16 +100,9 @@ export function BoothRecord({ id, onClose }: { id: string; onClose: () => void }
               )}
             </p>
           </div>
+          {memoOf(item) && <MemoNote text={memoOf(item)!} className="mb-4" />}
           {/* Records can be added before the check-in and after "방문 끝" too: they stay with this booth. */}
           <CaptureRow big noCount target={target} />
-          <div className="mt-2 grid grid-cols-2 gap-2">
-            {(["doc", "video"] as const).map((k) => (
-              <Button key={k} tone={more === k ? "primary" : "secondary"} aria-expanded={more === k} onClick={() => setMore(more === k ? null : k)}>
-                <Icon name={k} size={20} /> {KIND[k]}
-              </Button>
-            ))}
-          </div>
-          {more && <MoreForm key={more} kind={more} target={target} member={me.id} onDone={() => setMore(null)} />}
           <button onClick={() => nav.record()} className="-mb-2 mt-2 min-h-[2.75rem] w-full rounded-xl font-bold text-navy underline underline-offset-4">
             다른 기업 기록하기
           </button>
@@ -114,7 +110,7 @@ export function BoothRecord({ id, onClose }: { id: string; onClose: () => void }
 
         {/* Arriving is for today only; an older visit still open can be closed. */}
         {CHECK_KINDS.has(item.kind) && !arr?.left && (arr || item.date === lvNow().date) && (
-          <Button big tone={arr ? "primary" : "ember"} className="w-full" onClick={() => void check(item, arr ? "leave" : "arrive").then(() => arr && onClose())}>
+          <Button big tone={arr ? "primary" : "ember"} className="w-full" onClick={() => void (arr ? finish() : check(item, "arrive"))}>
             {arr ? "방문 끝" : "도착 체크인"}
           </Button>
         )}

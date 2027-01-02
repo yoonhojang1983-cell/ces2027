@@ -2,7 +2,7 @@
 // Each request carries a key; the relay treats a repeated key as the same request, so resending is safe.
 import { db, getKv, setKv, type Capture } from "./db";
 import { call, RelayError } from "./relay";
-import { onMobileData, resizeImage, THUMB_MAX, toBase64 } from "./files";
+import { DOC_LIMIT, onMobileData, resizeImage, THUMB_MAX, toBase64, waitsForWifi } from "./files";
 import { lvNow } from "./time";
 import { toast } from "../components/ui";
 
@@ -36,16 +36,23 @@ async function markEval(action: string, key: string, patch: { sent?: boolean; se
   });
 }
 
-export async function enqueue(action: string, payload: Record<string, unknown>, label: string) {
+let order = 0;
+/** One request of the queue. Written inside the same transaction as the change it reports, so neither can be lost
+ *  or overtaken. Two in the same millisecond keep their order. */
+function queue(action: string, payload: Record<string, unknown>, label: string) {
   const key = uid();
-  await db.outbox.add({ key, action, payload, label, createdAt: Date.now(), tries: 0 });
+  order = Math.max(order + 0.001, Date.now());
+  return db.outbox.add({ key, action, payload, label, createdAt: order, tries: 0 }).then(() => key);
+}
+export async function enqueue(action: string, payload: Record<string, unknown>, label: string) {
+  const key = await queue(action, payload, label);
   emit();
   void flush();
   return key;
 }
 
-/** Capture id like 0107-M03-k7q-0042: local date, member, a tag for this device, running number. */
-export async function nextCaptureId(member: string) {
+/** Capture id like 0107-M03-k7q-0042: local date (of a file brought in later: the day it was made), member, a tag for this device, running number. */
+export async function nextCaptureId(member: string, at?: number) {
   const { tag, n } = await db.transaction("rw", db.kv, async () => {
     let tag = await getKv<string>("deviceTag", "");
     if (!tag) {
@@ -56,7 +63,7 @@ export async function nextCaptureId(member: string) {
     await setKv("captureSeq", n);
     return { tag, n };
   });
-  const [m, d] = lvNow().date.split("/");
+  const [m, d] = (at ? lvNow(at) : lvNow()).date.split("/");
   return `${m.padStart(2, "0")}${d.padStart(2, "0")}-${member}-${tag}-${String(n).padStart(4, "0")}`;
 }
 
@@ -69,29 +76,69 @@ export async function saveCapture(c: Capture) {
 
 /** Change the company or memo of a record; once it is on the server the change is sent too. */
 export async function editCapture(c: Capture, patch: Pick<Capture, "companyId" | "companyName" | "memo">) {
-  await db.captures.update(c.id, patch);
-  if (c.state === "sent") {
-    await enqueue("capture.update", { id: c.id, companyId: patch.companyId ?? "", companyName: patch.companyName ?? "", memo: patch.memo ?? "" }, "기록 고치기");
-  }
-  emit();
+  // As it is now, not as the caller last saw it: a record is often being sent while its caption is written.
+  await db.transaction("rw", db.captures, db.outbox, async () => {
+    const sent = (await db.captures.get(c.id))?.state === "sent";
+    await db.captures.update(c.id, patch);
+    if (sent) await queue("capture.update", wordsUpdate({ ...c, ...patch }), "기록 고치기");
+  });
+  kick();
 }
+
+/** To the trash and back. A record already sent is hidden (or shown again) for everyone; its file stays in the Drive. */
+export async function trashCaptures(ids: string[], on = true) {
+  for (const id of ids) {
+    await db.transaction("rw", db.captures, db.outbox, async () => {
+      const c = await db.captures.get(id);
+      await db.captures.update(id, { deletedAt: on ? Date.now() : undefined });
+      // Handed over but not answered: the relay may have it, so it is told as well.
+      if (c && (c.state === "sent" || c.sentWords)) await queue("capture.update", { id, deleted: on }, on ? "기록 지우기" : "기록 되살리기");
+    });
+  }
+  kick();
+}
+
+const wordsUpdate = (c: Pick<Capture, "id" | "companyId" | "companyName" | "memo">) => ({ id: c.id, companyId: c.companyId ?? "", companyName: c.companyName ?? "", memo: c.memo ?? "" });
+const wordsOf = (c: Capture) => JSON.stringify([c.companyId ?? "", c.companyName ?? "", c.memo ?? ""]);
 
 async function sendBlob(c: Capture, blob: Blob, part: "main" | "small" | "original") {
   const total = Math.max(1, Math.ceil(blob.size / CHUNK));
-  for (let i = 0; i < total; i++) {
+  // A long video takes minutes: after a break it goes on with the piece that is next.
+  const from = total > 1 ? (await getKv(progressKey(c.id, part), { n: 0, miss: 0 })).n : 0;
+  for (let i = Math.min(from, total); i < total; i++) {
+    // Something new was recorded: that goes first. Or the phone left the Wi-Fi: the rest waits for the next one.
+    if (part === "original" && (again || onMobileData() || waitsForWifi(blob.size))) throw new Yield();
     const data = await toBase64(blob.slice(i * CHUNK, (i + 1) * CHUNK));
     await call("capture.chunk", { id: c.id, part, index: i, total, mime: blob.type, data });
+    if (total > 1) await setKv(progressKey(c.id, part), { n: i + 1, miss: 0 });
   }
   return total;
 }
+class Yield extends Error {}
+const progressKey = (id: string, part: string) => `pieces:${id}:${part}`;
+/** The relay did not find every piece: it may only be slow to list them, so they are sent again after a second miss. */
+async function missed(c: Capture, part: string, e: unknown) {
+  if (!(e instanceof RelayError) || (e.code !== "missing_parts" && e.code !== "bad_size")) return;
+  const p = await getKv(progressKey(c.id, part), { n: 0, miss: 0 });
+  await setKv(progressKey(c.id, part), p.miss || e.code === "bad_size" ? { n: 0, miss: 0 } : { ...p, miss: 1 });
+}
 
-async function sendCapture(c: Capture) {
+async function sendCapture(listed: Capture) {
+  const first = await db.captures.get(listed.id);
+  if (!first || first.deletedAt) return;
+  let c = first;
   await db.captures.update(c.id, { state: "sending" });
   emit();
   let file: { part: "main" | "small"; bytes: number; chunks: number } | null = null;
-  if (c.blob) {
+  // A video or recording that is large, or on mobile data: its preview and words go now, the file afterwards
+  // (when Wi-Fi is there). Nothing waits behind it.
+  if (c.blob && !c.sendPart && (c.blob.size > DOC_LIMIT || ((c.kind === "video" || c.kind === "audio") && waitsForWifi(c.blob.size)))) {
+    c = { ...c, sendPart: "later" };
+    await db.captures.update(c.id, { sendPart: "later", originalPending: true });
+  }
+  if (c.blob && c.sendPart !== "later") {
     // Decide once which copy goes first and keep it: a retry on another network sends the same bytes.
-    let part = c.sendPart;
+    let part: "main" | "small" | undefined = c.sendPart;
     let body = part === "small" ? c.sendBlob : c.blob;
     if (!part || !body) {
       part = "main";
@@ -104,22 +151,52 @@ async function sendCapture(c: Capture) {
     }
     file = { part, bytes: body.size, chunks: await sendBlob(c, body, part) };
   }
+  // The caption is often written while the file is on its way: send what the record says now.
+  const now = await db.captures.get(c.id);
+  if (!now || now.deletedAt) return void (await db.captures.update(c.id, { state: "waiting" })); // taken back meanwhile
+  c = { ...c, companyId: now.companyId, companyName: now.companyName, memo: now.memo };
+  // A first try may have arrived although its answer was lost; the relay keeps those words, so compare with them.
+  // After a first try nobody knows which of the words arrived: they are sent once more when the record is in.
+  const retry = !!now.sentWords;
+  const words = wordsOf(now);
+  if (!now.sentWords) await db.captures.update(c.id, { sentWords: words });
   const meta = {
     id: c.id, kind: c.kind, createdAt: c.createdAt, companyId: c.companyId, companyName: c.companyName,
-    scheduleId: c.scheduleId, memo: c.memo, url: c.url, fileName: c.fileName, mime: c.mime,
+    scheduleId: c.scheduleId, memo: c.memo, url: c.url,
+    // The smaller copy of a photo is always a JPEG, whatever the photo was.
+    fileName: file?.part === "small" ? (c.fileName ?? "photo").replace(/\.\w+$/, "") + ".jpg" : c.fileName, mime: file?.part === "small" ? "image/jpeg" : c.mime,
     size: file ? c.size || file.bytes : 0, sha256: c.sha256, part: file?.part, bytes: file?.bytes, chunks: file?.chunks,
     // The small preview goes along so the evening briefing can show it on every phone.
     // Cards and receipts keep their preview on the phone only.
     thumb: c.thumb && c.thumb.length <= THUMB_MAX && c.kind !== "card" && c.kind !== "receipt" ? c.thumb : undefined,
   };
-  await call("capture.meta", { key: `${c.id}:meta`, capture: meta });
-  await db.captures.update(c.id, { state: "sent", sentAt: Date.now(), sendBlob: undefined });
+  try {
+    await call("capture.meta", { key: `${c.id}:meta`, capture: meta });
+  } catch (e) {
+    if (file) await missed(c, file.part, e);
+    throw e;
+  }
+  if (file) await db.kv.delete(progressKey(c.id, file.part));
+  await db.transaction("rw", db.captures, db.outbox, async () => {
+    const last = await db.captures.get(c.id);
+    await db.captures.update(c.id, { state: "sent", sentAt: Date.now(), sendBlob: undefined, sentWords: undefined });
+    if (last && (retry || wordsOf(last) !== words)) await queue("capture.update", wordsUpdate(last), "기록 고치기");
+    if (last?.deletedAt) await queue("capture.update", { id: c.id, deleted: true }, "기록 지우기");
+  });
+  if (await db.outbox.count()) again = true; // those go in the next round of this run
 }
 
 async function sendOriginal(c: Capture) {
   if (!c.blob) return;
   const chunks = await sendBlob(c, c.blob, "original");
-  await call("capture.meta", { key: `${c.id}:meta-original`, capture: { id: c.id, original: true, sha256: c.sha256, mime: c.mime, fileName: c.fileName, kind: c.kind, bytes: c.blob.size, chunks } });
+  try {
+    await call("capture.meta", { key: `${c.id}:meta-original`, capture: { id: c.id, original: true, sha256: c.sha256, mime: c.mime, fileName: c.fileName, kind: c.kind, bytes: c.blob.size, chunks } });
+  } catch (e) {
+    await missed(c, "original", e);
+    throw e;
+  }
+  await db.kv.delete(progressKey(c.id, "original"));
+  // The copy on the phone stays: a video shot from inside the app on an iPhone may be in no album.
   await db.captures.update(c.id, { originalPending: false });
 }
 
@@ -135,7 +212,9 @@ export async function flush(): Promise<void> {
   running = true;
   again = false;
   try {
+    const held = new Set<unknown>(); // a record whose change did not get through: a later one must not overtake it
     for (const o of await db.outbox.orderBy("createdAt").toArray()) {
+      if (o.action === "capture.update" && held.has(o.payload.id)) continue;
       try {
         await call(o.action, { ...o.payload, key: o.key });
         await db.outbox.delete(o.key);
@@ -149,13 +228,22 @@ export async function flush(): Promise<void> {
           emit();
           continue;
         }
+        // Taken back before the relay ever had it: nothing to remove there.
+        if (e instanceof RelayError && e.code === "not_found" && o.action === "capture.update" && o.payload.deleted === true && (await db.captures.get(o.payload.id as string))?.state !== "sent") {
+          await db.outbox.delete(o.key);
+          emit();
+          continue;
+        }
         await db.outbox.update(o.key, { tries: o.tries + 1 });
+        if (o.action === "capture.update") held.add(o.payload.id);
         if (e instanceof RelayError && (e.code === "offline" || e.code === "auth" || e.code === "no_relay")) return;
       }
       emit();
     }
     const pending = await db.captures.where("state").anyOf("waiting", "failed", "sending").toArray();
-    for (const c of pending.sort((a, b) => a.createdAt - b.createdAt)) {
+    // Videos last: a memo or a photo never waits for a large upload.
+    const last = (c: Capture) => (c.kind === "video" && c.blob ? 1 : 0);
+    for (const c of pending.sort((a, b) => last(a) - last(b) || a.createdAt - b.createdAt)) {
       if (c.deletedAt) continue;
       try {
         await sendCapture(c);
@@ -166,12 +254,14 @@ export async function flush(): Promise<void> {
       emit();
     }
     if (!onMobileData()) {
-      const originals = await db.captures.filter((c) => !!c.originalPending && c.state === "sent" && !c.deletedAt).toArray();
+      const originals = await db.captures.filter((c) => !!c.originalPending && c.state === "sent" && !c.deletedAt && !(c.blob && waitsForWifi(c.blob.size))).toArray();
       for (const c of originals) {
         try {
           await sendOriginal(c);
-        } catch {
-          return;
+        } catch (e) {
+          if (e instanceof Yield) break;
+          // No internet: later. Any other failure is this file's own and never holds back the next one.
+          if (e instanceof RelayError && (e.code === "offline" || e.code === "auth" || e.code === "no_relay")) return;
         }
         emit();
       }
@@ -187,7 +277,7 @@ export interface SyncState {
   waiting: number; // outbox requests + captures not yet sent
   captures: number;
   sent: number;
-  originals: number; // full-size photos waiting for Wi-Fi
+  originals: number; // full-size photos, videos and recordings still to go (on mobile data they wait for Wi-Fi)
 }
 
 export async function syncState(): Promise<SyncState> {

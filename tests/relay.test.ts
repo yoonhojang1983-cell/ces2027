@@ -223,6 +223,24 @@ describe.skipIf(!has)("relay core", () => {
     expect(m1("review.file", { id: "0107-M04-abc-0011" }).error).toBe("not_found");
   });
 
+  it("lets every member play a voice memo, and takes a video whose file follows on Wi-Fi", () => {
+    const { login, as } = setup();
+    const m4 = as(login("M04"));
+    const m1 = as(login("M01"));
+    const voice = "0107-M04-abc-0020";
+    m4("capture.chunk", { id: voice, part: "main", index: 0, total: 1, mime: "audio/mp4", data: "AAAA" });
+    expect(m4("capture.meta", { key: key(), capture: { id: voice, kind: "audio", part: "main", size: 3, bytes: 3, chunks: 1, mime: "audio/mp4", fileName: "음성_12초.m4a", companyId: "C001" } }).ok).toBe(true);
+    const clip = "0107-M04-abc-0021";
+    expect(m4("capture.meta", { key: key(), capture: { id: clip, kind: "video", size: 0, mime: "video/mp4", fileName: "영상_20초.mp4", companyId: "C001", thumb: "data:image/jpeg;base64,AAAA" } }).ok).toBe(true);
+    const seen = () => m1("review", { date: "1/7" }).captures as { id: string; kind: string; file: boolean }[];
+    expect(seen().find((c) => c.id === voice)).toMatchObject({ kind: "audio", file: true });
+    expect(seen().find((c) => c.id === clip)).toMatchObject({ kind: "video", file: false });
+    expect(m1("review.file", { id: voice }).data).toBe("data:audio/mp4;base64,AAAA");
+    m4("capture.chunk", { id: clip, part: "original", index: 0, total: 1, mime: "video/mp4", data: "AAAA" });
+    expect(m4("capture.meta", { key: key(), capture: { id: clip, original: true, kind: "video", mime: "video/mp4", bytes: 3, chunks: 1 } }).ok).toBe(true);
+    expect(seen().find((c) => c.id === clip)).toMatchObject({ file: true });
+  });
+
   it("shows a record in the briefing of the visit it was made for, whenever it was made", () => {
     const at = Date.UTC(2026, 11, 29, 20); // a rehearsal a week before the trip
     const { login, as, store } = setup(at);
