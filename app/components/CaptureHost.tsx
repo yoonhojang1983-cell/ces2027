@@ -1,7 +1,7 @@
 // Mounted once in the app: the file inputs, the record sheets, the "한 장 더" bar and the "다시 저장" bar.
 // Being outside every screen, it survives a visit card that disappears while the camera is open.
 import { useEffect, useState } from "react";
-import { captionSaved, fits, inputs, keepDraft, kindFor, limitOf, openSheet, pick, quickSave, retryFailed, saveFiles, setCapture, takePending, undoPick, useCapture, type SheetState } from "../lib/capture";
+import { alreadyKept, captionSaved, fits, inputs, keepDraft, kindFor, limitOf, openSheet, pick, quickSave, retryFailed, saveFiles, setCapture, takePending, undoPick, useCapture, type SheetState } from "../lib/capture";
 import { useBackClose } from "../lib/back";
 import { isIOS, kindOfFile, MB } from "../lib/files";
 import { tidyMemo } from "../lib/memo";
@@ -21,19 +21,28 @@ export function CaptureHost() {
   const { me } = useApp();
   const { busy, sheet, failed, burst } = useCapture();
 
-  const picked = (input: HTMLInputElement) => {
-    const files = [...(input.files ?? [])];
+  const picked = async (input: HTMLInputElement) => {
+    let files = [...(input.files ?? [])];
     const p = takePending();
     input.value = ""; // the same picture can be picked again; the File stays readable
     if (!files.length || !p || !me) return;
     if (p.sort) return openSheet("sort", {}, { files });
+    const ending = sheet?.kind === "finish"; // the closing sheet stays open until "방문 끝" is pressed
+    if (p.from === "album" && p.kind !== "doc") {
+      // Picked at the booth and again at its end: the same file is kept once.
+      setCapture({ busy: true }); // from here on: the visit cannot end, nor a second pick start, in between
+      const kept = await alreadyKept(files, p.target).catch(() => new Set<File>());
+      setCapture({ busy: false }); // saving takes over at once, below
+      files = files.filter((f) => !kept.has(f));
+      if (!files.length) return void toast("이 부스에 이미 담은 파일이에요.");
+    }
     // The phone's file list may offer anything: only a recording is a recording.
     const right = p.kind === "audio" ? files.filter((f) => kindOfFile(f) === "audio") : files;
     const ok = right.filter((f) => fits(kindFor(p.kind, f), f.size));
     const big = right.find((f) => !fits(kindFor(p.kind, f), f.size));
-    const film = !!big && kindFor(p.kind, big) === "video";
+    const film = !ending && !!big && kindFor(p.kind, big) === "video";
     if (big && film) openSheet("video", p.target, { tooBig: { name: big.name, size: big.size } });
-    else if (ok.length && (p.kind === "video" || p.kind === "audio")) setCapture({ sheet: null });
+    else if (!ending && ok.length && (p.kind === "video" || p.kind === "audio")) setCapture({ sheet: null });
     const saved = ok.length ? saveFiles(me.id, p.kind, p.target, ok, p.from) : Promise.resolve();
     // After the rest is saved: saving clears the line that is on the screen.
     void saved.then(() => {
@@ -63,13 +72,13 @@ export function CaptureHost() {
 
   return (
     <>
-      <input ref={(el) => void (inputs.camera = el)} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => picked(e.currentTarget)} />
-      <input ref={(el) => void (inputs.album = el)} type="file" accept="image/*,video/*" multiple className="hidden" onChange={(e) => picked(e.currentTarget)} />
-      <input ref={(el) => void (inputs.cards = el)} type="file" accept="image/*" multiple className="hidden" onChange={(e) => picked(e.currentTarget)} />
-      <input ref={(el) => void (inputs.video = el)} type="file" accept="video/*" multiple className="hidden" onChange={(e) => picked(e.currentTarget)} />
+      <input ref={(el) => void (inputs.camera = el)} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => void picked(e.currentTarget)} />
+      <input ref={(el) => void (inputs.album = el)} type="file" accept="image/*,video/*" multiple className="hidden" onChange={(e) => void picked(e.currentTarget)} />
+      <input ref={(el) => void (inputs.cards = el)} type="file" accept="image/*" multiple className="hidden" onChange={(e) => void picked(e.currentTarget)} />
+      <input ref={(el) => void (inputs.video = el)} type="file" accept="video/*" multiple className="hidden" onChange={(e) => void picked(e.currentTarget)} />
       {/* iPhone: with a sound type the list opens on the photo album and may grey out recordings, so any file is offered there. */}
-      <input ref={(el) => void (inputs.audio = el)} type="file" accept={isIOS() ? undefined : "audio/*"} multiple className="hidden" onChange={(e) => picked(e.currentTarget)} />
-      <input ref={(el) => void (inputs.doc = el)} type="file" accept={DOCS} multiple className="hidden" onChange={(e) => picked(e.currentTarget)} />
+      <input ref={(el) => void (inputs.audio = el)} type="file" accept={isIOS() ? undefined : "audio/*"} multiple className="hidden" onChange={(e) => void picked(e.currentTarget)} />
+      <input ref={(el) => void (inputs.doc = el)} type="file" accept={DOCS} multiple className="hidden" onChange={(e) => void picked(e.currentTarget)} />
 
       {failed.length > 0 && me ? (
         <div role="alert" className={`${bar} z-50 flex items-center gap-2 bg-night p-3`}>
@@ -84,7 +93,7 @@ export function CaptureHost() {
           </button>
         </div>
       ) : (
-        burst && (
+        burst && sheet?.kind !== "finish" && (
           <div role="status" aria-live="polite" className={`${bar} z-50 bg-ink p-3`}>
             <div className="flex items-center gap-3">
               {shown ? <img src={shown} alt="" className="h-12 w-12 shrink-0 rounded-xl object-cover" /> : <Icon name={burst.kind === "audio" ? "mic" : burst.kind} size={26} className="mx-2 shrink-0" />}

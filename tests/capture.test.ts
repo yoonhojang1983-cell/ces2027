@@ -27,7 +27,7 @@ import { db } from "../app/lib/db";
 import { flush } from "../app/lib/sync";
 import { addHead, memoOf, tidyMemo } from "../app/lib/memo";
 import { clockText, pickType, recName } from "../app/lib/recorder";
-import { hasWords } from "../app/components/VisitEnd";
+import { hasWords, markAsked, visitToAsk } from "../app/components/VisitEnd";
 
 const file = (name: string, type: string, size: number) => new File([new Uint8Array(size)], name, { type });
 const metas = () => sent.calls.filter((c) => c.action === "capture.meta").map((c) => c.data.capture);
@@ -168,6 +168,19 @@ describe("recorder", () => {
 });
 
 describe("the end of a visit", () => {
+  it("asks each phone once for the files of the team's latest finished booth, for two hours", () => {
+    const H = 3600_000, now = 10 * H, left: Record<string, number | undefined> = { S1: 8.5 * H, S2: 9.5 * H, S3: undefined, T1: 9.9 * H };
+    const items = [{ id: "S1", kind: "방문" }, { id: "S2", kind: "방문" }, { id: "S3", kind: "방문" }, { id: "T1", kind: "투어" }];
+    const arrival = (id: string) => (id in left ? { left: left[id] } : undefined);
+    expect(visitToAsk(items, arrival, now)?.id).toBe("S2");
+    expect(visitToAsk(items, arrival, now + 2 * H)).toBeUndefined();
+    markAsked("S2", left.S2);
+    expect(visitToAsk(items, arrival, now)?.id).toBe("S1"); // two booths in a row: the older one is not forgotten
+    markAsked("S1", left.S1);
+    expect(visitToAsk(items, arrival, now)).toBeUndefined();
+    left.S2 = 9.8 * H; // the end was taken back and pressed again later
+    expect(visitToAsk(items, arrival, now)?.id).toBe("S2");
+  });
   it("asks for a line only when the booth has nothing in words", () => {
     expect(hasWords([])).toBe(false);
     expect(hasWords([{ kind: "photo" }, { kind: "card" }])).toBe(false);

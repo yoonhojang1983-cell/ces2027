@@ -23,7 +23,7 @@ import { CaptureRow } from "../components/CaptureRow";
 import { WifiSend } from "../components/WifiSend";
 import { openSheet, pick } from "../lib/capture";
 import { MemoNote } from "../components/MemoNote";
-import { endVisit } from "../components/VisitEnd";
+import { AfterVisit, endVisit, markAsked, visitToAsk } from "../components/VisitEnd";
 import { memoOf } from "../lib/memo";
 import { oneBooth, targetOf } from "./BoothRecord";
 import { eul } from "../lib/josa";
@@ -177,6 +177,8 @@ function Field({ day }: { day: Day }) {
   const open = useVisitNow();
   const ahead = [v.now, v.next, ...v.later].filter(Boolean) as ScheduleItem[];
   const undone = (s: ScheduleItem) => !(CHECK_KINDS.has(s.kind) && arrival(s.id)?.left);
+  const [, answered] = useState(0);
+  const ask = v.preview || !seed ? undefined : visitToAsk(seed.schedule.filter((s) => s.team === me?.team && s.date === v.date), arrival, Date.now());
   const main = v.preview ? (v.now ?? v.next) : (open?.item ?? ahead.find(undone) ?? v.now ?? v.next);
   const visiting = !!main && !v.preview && CHECK_KINDS.has(main.kind) && !!arrival(main.id) && !arrival(main.id)!.left;
   const hasNext = !!main && ahead.some((s) => s.id !== main.id && undone(s) && toMinutes(s.start) >= toMinutes(main.start));
@@ -237,6 +239,15 @@ function Field({ day }: { day: Day }) {
           </div>
         )}
 
+        {ask && (
+          <AfterVisit
+            target={targetOf(ask, companyForItem(seed!, ask))}
+            onDone={() => {
+              markAsked(ask.id);
+              answered((n) => n + 1);
+            }}
+          />
+        )}
         {main ? (
           <article className="rounded-[24px] bg-white p-5 shadow-[0_18px_40px_-28px_rgba(10,30,60,0.55)] card-edge">
             <div className="flex items-center justify-between gap-3">

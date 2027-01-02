@@ -115,6 +115,9 @@ describe("keeping and sending them", () => {
     expect(c).toMatchObject({ createdAt: lv(7, "10:00"), scheduleId: "S1", companyId: "C1" });
     expect(c.id.slice(0, 4)).toBe("0107");
     expect([...(await alreadyKept([a, f("b.jpg", "image/jpeg", 20)]))]).toEqual([a]);
+    const other = new File([new Uint8Array(20).fill(7)], "a.jpg", { type: "image/jpeg" }); // same name and size, another picture
+    expect((await alreadyKept([other])).size).toBe(0);
+    expect([(await alreadyKept([a], { companyId: "C1" })).size, (await alreadyKept([a], { companyId: "C2" })).size]).toEqual([1, 0]);
     // A picture from before the trip, picked during it, is not hidden as a rehearsal.
     const old = await quickSave("M04", "photo", {}, { file: f("o.jpg", "image/jpeg"), at: lv(3, "10:00") }, true);
     expect(old.createdAt).toBe(lv(8, "08:00"));

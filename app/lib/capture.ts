@@ -4,7 +4,7 @@
 // misfile a record.
 import { useSyncExternalStore } from "react";
 import { clearToast, toast } from "../components/ui";
-import { db, type Capture, type CaptureKind } from "./db";
+import { belongsTo, db, type Capture, type CaptureKind } from "./db";
 import { DOC_LIMIT, kindOfFile, MEDIA_LIMIT, sha256, thumbnail } from "./files";
 import { haptic } from "./haptic";
 import type { Group } from "./sort";
@@ -201,11 +201,17 @@ export async function saveFiles(member: string, kind: FileKind, target: Target, 
   }
 }
 
-/** Is this very file already among the records? (The same album picked twice in the evening.) */
-export async function alreadyKept(files: File[]): Promise<Set<File>> {
-  const have = new Set<string>();
-  await db.captures.each((c) => void (!c.deletedAt && c.fileName && have.add(`${c.fileName}|${c.size}`)));
-  return new Set(files.filter((f) => have.has(`${f.name}|${f.size}`)));
+/** Is this very file already among the records, or among those of one booth? (The same album picked twice.) */
+export async function alreadyKept(files: File[], of?: Target): Promise<Set<File>> {
+  const have = new Map<string, string | undefined>();
+  await db.captures.each((c) => void (!c.deletedAt && c.fileName && (!of || belongsTo(c, of)) && have.set(`${c.fileName}|${c.size}`, c.sha256)));
+  const out = new Set<File>();
+  for (const f of files) {
+    const key = `${f.name}|${f.size}`;
+    // Same name and size but other contents is another file; long videos carry no checksum.
+    if (have.has(key) && (!have.get(key) || have.get(key) === (await sha256(f)))) out.add(f);
+  }
+  return out;
 }
 
 /** Files of several booths, each group onto its own. The sheet stays and counts along until all are stored. */
