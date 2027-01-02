@@ -101,10 +101,14 @@ describe.skipIf(!has)("relay core", () => {
     const a1 = as(login("M01"));
     const a2 = as(login("M02"));
     const b = as(login("M04"));
-    const edit = { schedule: "S028", date: "1/7", start: "09:15", minutes: 45, kind: "필수", title: "K-water관 전원 방문", place: "Venetian Hall G 62939", note: "" };
+    const edit = { schedule: "S028", date: "1/7", start: "09:15", minutes: 45, kind: "필수", title: "K-water관 전원 방문", place: "Venetian Hall G 62939", note: "조 메모" };
     expect(a2("plan.edit", { ...edit, id: "e1", key: key() }).ok).toBe(true);
     expect(a1("news").edits.map((e: { schedule: string; start: string; by: string }) => [e.schedule, e.start, e.by])).toEqual([["S028", "09:15", "M02"]]);
     expect(b("news").edits).toEqual([]); // the other team keeps its own schedule
+    // … and can look at this one, but never reads its memos.
+    expect(b("news").otherEdits).toMatchObject([{ schedule: "S028", scope: "A", start: "09:15", by: "M02" }]);
+    expect(JSON.stringify(b("news"))).not.toContain("조 메모");
+    expect(a1("news").otherEdits).toEqual([]);
     expect(a2("plan.edit", { ...edit, start: "25:00", id: "e2", key: key() }).error).toBe("bad_request");
     expect(a2("plan.edit", { ...edit, kind: "파티", id: "e3", key: key() }).error).toBe("bad_request");
     expect(a2("plan.edit", { schedule: "S028", reset: true, id: "e4", key: key() }).ok).toBe(true);

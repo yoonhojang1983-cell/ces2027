@@ -34,8 +34,11 @@ function keepIn(v: View, a: View): View {
 // Tablet landscape and PC: the plan is pinned on the left and only the right column scrolls.
 const wide = () => matchMedia("(min-width: 64rem)").matches;
 
-export function MapView({ date }: { date?: string } = {}) {
-  const { seed, base, me, news, settings, setSettings, memberName } = useApp();
+export function MapView({ date, team: shown }: { date?: string; team?: string } = {}) {
+  const { seed: own, base, me, news, settings, setSettings, memberName, otherTeam } = useApp();
+  const other = !!otherTeam && shown === otherTeam.team; // the other team's day, to look at only
+  const team = other ? otherTeam.team : (me?.team ?? "");
+  const seed = other ? otherTeam.seed : own;
   const nav = useNav();
   useWakeLock(true);
   const [layer, setLayer] = useState<string>("city");
@@ -55,10 +58,11 @@ export function MapView({ date }: { date?: string } = {}) {
   const [pick, setPick] = useState<{ num: string; name: string; x: number; y: number; layer: string; item?: string } | null>(null);
   const tap = useRef<{ x: number; y: number; t: number } | null>(null);
   // Booths marked "visited" on this phone: booth -> when, name, layer, and the memo record it made.
-  const visits = useLiveQuery(() => getKv<Record<string, { at: number; name: string; layer: string; captureId?: string }>>("boothVisits", {}), []) ?? {};
+  const marked = useLiveQuery(() => getKv<Record<string, { at: number; name: string; layer: string; captureId?: string }>>("boothVisits", {}), []) ?? {};
+  const visits: typeof marked = other ? {} : marked; // my own marks are not the other team's
   // A planned booth counts as visited once anyone on my team checked in there (the same check-in as the schedule).
   const { checks, check } = useChecks();
-  const arrival = useTeamArrival(checks);
+  const arrival = useTeamArrival(checks, team);
 
   useEffect(() => {
     chips.current.get(layer)?.scrollIntoView({ block: "nearest", inline: "center" });
@@ -72,11 +76,11 @@ export function MapView({ date }: { date?: string } = {}) {
     if (!seed || !me) return null;
     const n = lvNow();
     const f = date ? { date } : focusDate(seed, n.date, n.year);
-    const items = daySchedule(seed, me.team, f.date);
+    const items = daySchedule(seed, team, f.date);
     const order = boothOrder(seed, items);
     // live: the plan shown is today's, so its booths take the team check-in.
-    return { date: f.date, live: f.date === n.date, order, booths: order.map((o) => o.booth), routes: seed.routes[`${f.date}${me.team}조`] ?? [] };
-  }, [seed, me, date]);
+    return { date: f.date, live: !other && f.date === n.date, order, booths: order.map((o) => o.booth), routes: seed.routes[`${f.date}${team}조`] ?? [] };
+  }, [seed, me, team, other, date]);
   // A visit of the day is done when the team checked in there; any other booth keeps its local mark.
   const done = (o: { item: { id: string } }) => !!arrival(o.item.id);
   // The day's visit a booth stands for (several visits can share one booth): the one picked from the
@@ -110,12 +114,12 @@ export function MapView({ date }: { date?: string } = {}) {
     for (const c of allCompanies(seed)) {
       const b = String(c.booth ?? "").toUpperCase();
       if (!b || !seed.booths[b]) continue;
-      const mine = c.team === me?.team || c.status === "테크투어";
+      const mine = c.team === team || c.status === "테크투어";
       const had = m.get(b);
       if (!had || rank(c, mine) > rank(had.c, had.mine)) m.set(b, { c, mine });
     }
     return m;
-  }, [seed, me]);
+  }, [seed, team]);
 
   // Jump to a booth requested from another screen.
   useEffect(() => {
@@ -707,7 +711,7 @@ export function MapView({ date }: { date?: string } = {}) {
                     마침 <span className="num">{hhmm(lvNow(arr.left).minutes)}</span>
                   </Button>
                 )
-              ) : (
+              ) : other ? null : (
                 <Button tone={visits[num] ? "secondary" : "ember"} disabled={saving} onClick={() => void markVisited({ num, name: p?.c.name ?? name, layer: pick?.layer ?? focusBooth?.[2] ?? layer }, !visits[num])}>
                   {visits[num] ? "방문 표시 지우기" : "방문했어요"}
                 </Button>
@@ -730,10 +734,12 @@ export function MapView({ date }: { date?: string } = {}) {
                 CES 공식 지도
               </LinkButton>
             </div>
-            <div className="mt-3 border-t border-line pt-3">
-              <p className="m-0 mb-2 text-[0.95rem] font-bold">이 부스 기록</p>
-              <CaptureRow target={{ companyId: who?.id, companyName: who?.name ?? (name || `부스 ${num}`), scheduleId: ord?.item.id }} onList={ord && (() => nav.open({ kind: "booth", id: ord.item.id }))} />
-            </div>
+            {!other && (
+              <div className="mt-3 border-t border-line pt-3">
+                <p className="m-0 mb-2 text-[0.95rem] font-bold">이 부스 기록</p>
+                <CaptureRow target={{ companyId: who?.id, companyName: who?.name ?? (name || `부스 ${num}`), scheduleId: ord?.item.id }} onList={ord && (() => nav.open({ kind: "booth", id: ord.item.id }))} />
+              </div>
+            )}
           </section>
         );
       })()}
@@ -859,12 +865,12 @@ export function MapView({ date }: { date?: string } = {}) {
           <ul className="m-0 grid list-none grid-cols-2 gap-x-3 gap-y-2 p-0">
             <li className="flex items-center gap-2"><i className="num inline-flex h-6 w-6 items-center justify-center rounded-full bg-navy text-[0.85rem] font-bold not-italic text-white">1</i>방문 순서(같은 부스는 5,6)</li>
             <li className="flex items-center gap-2"><i className="inline-block h-4 w-6 rounded-[3px] border-[2.5px] border-[#12805c] bg-[#cdeedd]" />방문한 부스</li>
-            <li className="flex items-center gap-2"><i className="inline-block h-4 w-6 rounded-[3px] border-[2.5px] border-navy bg-[#d7e4f5]" />우리 조 다른 날</li>
-            <li className="flex items-center gap-2"><i className="inline-block h-4 w-6 rounded-[3px] border-2 border-dashed border-[#6f86a6] bg-white" />다른 조 계획</li>
+            <li className="flex items-center gap-2"><i className="inline-block h-4 w-6 rounded-[3px] border-[2.5px] border-navy bg-[#d7e4f5]" />{other ? `${team}조` : "우리 조"} 다른 날</li>
+            <li className="flex items-center gap-2"><i className="inline-block h-4 w-6 rounded-[3px] border-2 border-dashed border-[#6f86a6] bg-white" />{other ? "우리 조" : "다른 조"} 계획</li>
             <li className="flex items-center gap-2"><Pill tone="ok">WC</Pill>화장실</li>
             <li className="flex items-center gap-2"><i className="inline-block h-3 w-3 rounded-full bg-alert" />출구</li>
           </ul>
-          <p className="m-0 mt-2 text-muted">확대하면 번호 옆에 기업 이름이 보여요. 아무 부스나 누르면 기업 이름이 나와요. 방문한 곳은 '방문했어요'로 남겨요.</p>
+          <p className="m-0 mt-2 text-muted">확대하면 번호 옆에 기업 이름이 보여요. 아무 부스나 누르면 기업 이름이 나와요.{!other && " 방문한 곳은 '방문했어요'로 남겨요."}</p>
         </div>
       )}
 

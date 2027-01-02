@@ -3,7 +3,7 @@ import { db, getKv, setKv, wipeDevice } from "./db";
 import { toast } from "../components/ui";
 import { call, RelayError } from "./relay";
 import { flush, onSyncChange, startSync, syncState, type SyncState } from "./sync";
-import { applyEdits } from "./edits";
+import { applyEdits, otherSchedule } from "./edits";
 import { mapsComplete } from "./ces";
 import { forgetExhibitors, type ExPack } from "./exhibitors";
 import { settledEvals } from "./evals";
@@ -51,6 +51,8 @@ interface Ctx {
   ackLocal: (id: string) => void;
   /** The schedule as planned, before changes made on site. */
   planSeed: Seed | null;
+  /** The other team and its schedule with the changes made on site, to look at only. */
+  otherTeam: { team: string; seed: Seed } | null;
   /** Change, add, cancel or reset a schedule item for my team (shown at once, sent through the queue). */
   editPlan: (e: Omit<ScheduleEdit, "id" | "scope" | "by" | "at">) => Promise<void>;
 }
@@ -225,7 +227,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (e instanceof RelayError && e.code === "auth") setRelogin(true);
       throw e;
     });
-    const n: News = { now: r.now, notices: r.notices, locations: r.locations, checkins: r.checkins, edits: r.edits ?? [], evals: r.evals ?? [], picks: r.picks ?? [] };
+    const n: News = { now: r.now, notices: r.notices, locations: r.locations, checkins: r.checkins, edits: r.edits ?? [], otherEdits: r.otherEdits ?? [], evals: r.evals ?? [], picks: r.picks ?? [] };
     // Colleagues' positions and SOS positions stay in memory only, never in the device database.
     await setKv("news", { ...n, locations: [], notices: n.notices.map(({ pos: _pos, ...rest }) => rest) });
     setNews(n);
@@ -277,6 +279,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const all = [...relay, ...mine.map((e, i) => ({ ...e, at: Math.max(e.at, top + 1 + i) }))];
     return all.length ? { ...seed, schedule: applyEdits(seed.schedule, all, me.team, new Set(mine.map((e) => e.id))) } : seed;
   }, [seed, me, news?.edits, mine]);
+
+  const otherTeam = useMemo(() => {
+    const team = seed?.members.find((m) => m.team && m.team !== me?.team)?.team;
+    return seed && me && team ? { team, seed: { ...seed, schedule: otherSchedule(seed.schedule, news?.otherEdits ?? [], team) } } : null;
+  }, [seed, me, news?.otherEdits]);
 
   const ackLocal = useCallback((id: string) => {
     setNews((n) => {
@@ -335,8 +342,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const value = useMemo(
-    () => ({ ready, me, seed: merged, planSeed: seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos, maps, mapsState, retryMaps }),
-    [ready, me, merged, seed, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos, maps, mapsState, retryMaps],
+    () => ({ ready, me, seed: merged, planSeed: seed, otherTeam, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos, maps, mapsState, retryMaps }),
+    [ready, me, merged, seed, otherTeam, base, news, sync, online, settings, setSettings, signedIn, signOut, refreshSeed, refreshNews, memberName, relogin, ackLocal, editPlan, photos, maps, mapsState, retryMaps],
   );
   return <AppCtx.Provider value={value}>{children}</AppCtx.Provider>;
 }

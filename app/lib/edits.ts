@@ -1,7 +1,10 @@
 // Schedule changes made on site. Every change is a row (who, when, what); the latest row per item
 // wins. They are shared with the member's own team through the relay and applied on top of the
 // seed, so every screen (home, schedule, maps, floor plan) shows the changed day.
+import { memoOf } from "./memo";
 import type { ScheduleEdit, ScheduleItem } from "./types";
+
+const NO_CHANGE = "변경 없음";
 
 /** The latest change per schedule item, oldest first. */
 export function latestEdits(edits: ScheduleEdit[]): ScheduleEdit[] {
@@ -36,6 +39,15 @@ export function applyEdits(schedule: ScheduleItem[], edits: ScheduleEdit[], team
   return out;
 }
 
+/** The other team's schedule as it stands, to look at only: with its changes, without its memos. */
+export function otherSchedule(schedule: ScheduleItem[], edits: ScheduleEdit[], team: string): ScheduleItem[] {
+  const open = (s: ScheduleItem): ScheduleItem => (memoOf(s) ? { ...s, note: "" } : s);
+  return applyEdits(schedule.map(open), edits.map((e) => ({ ...e, note: undefined })), team)
+    .filter((s) => s.team === team || s.team === "전체" || s.team === "전원")
+    // Only the memo changed: nothing the other team can see did, so no "changed" mark either.
+    .map((s) => (s.edited?.from && changeText(s) === NO_CHANGE ? { ...s, edited: undefined } : s));
+}
+
 function fields(e: ScheduleEdit, s?: ScheduleItem) {
   // A row with a missing field keeps the planned value rather than breaking the item.
   return { date: e.date || s?.date || "", start: e.start || s?.start || "", minutes: e.minutes ?? s?.minutes ?? 0, kind: e.kind || s?.kind || "방문", title: e.title || s?.title || "", place: e.place ?? s?.place ?? "", note: e.note ?? s?.note ?? "" };
@@ -53,5 +65,5 @@ export function changeText(s: ScheduleItem): string {
   if (f.place !== s.place) out.push("장소");
   if (f.title !== s.title) out.push("이름");
   if (f.note !== s.note) out.push("메모");
-  return out.join(" · ") || "변경 없음";
+  return out.join(" · ") || NO_CHANGE;
 }

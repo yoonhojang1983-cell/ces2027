@@ -6,7 +6,7 @@ import { haptic } from "./haptic";
 import { useLiveQuery } from "./live";
 import { useApp } from "./store";
 import { enqueue } from "./sync";
-import { isRehearsal } from "./time";
+import { isRehearsal, lvNow } from "./time";
 import type { CheckinRow, ScheduleItem } from "./types";
 
 /** An item with an empty entry ({}) means "I took my check-in back": my old relay copy no longer counts. */
@@ -52,10 +52,32 @@ export function useChecks() {
 /** A team visits booths together: the first member to check in marks the whole team as arrived, and the
  *  first "finished" after that ends the visit for the whole team. Everyone sees the same first arrival;
  *  only my own check-in can be taken back from my phone. */
-export function useTeamArrival(mine: Checks) {
+export function useTeamArrival(mine: Checks, of?: string) {
   const { news, seed, me } = useApp();
+  if (of && of !== me?.team) {
+    // The other team, as its members reported it; nothing of mine counts there.
+    const them = new Set((seed?.members ?? []).filter((m) => m.team === of).map((m) => m.id));
+    return (scheduleId: string) => teamArrival(news?.checkins ?? [], {}, them, undefined, scheduleId);
+  }
   const team = new Set(me?.team ? (seed?.members ?? []).filter((m) => m.team === me.team).map((m) => m.id) : []);
   return (scheduleId: string) => teamArrival(news?.checkins ?? [], mine, team, me?.id, scheduleId);
+}
+
+/** The other team's visit under way, or undefined. */
+export function useOtherVisit(of: string): string | undefined {
+  const { news, seed } = useApp();
+  return openVisitOf(news?.checkins ?? [], new Set((seed?.members ?? []).filter((m) => m.team === of).map((m) => m.id)));
+}
+
+/** The team's latest arrival today, unless it is finished. Looked up in the check-ins, not in the day's items:
+ *  an item cancelled or moved after the arrival still shows that the team left the earlier place. */
+export function openVisitOf(rows: CheckinRow[], team: Set<string>): string | undefined {
+  const today = lvNow().date;
+  const last = [...new Set(rows.map((r) => r.schedule))]
+    .map((id) => ({ id, a: teamArrival(rows, {}, team, undefined, id) }))
+    .filter((x) => x.a && lvNow(x.a.at).date === today)
+    .sort((x, y) => y.a!.at - x.a!.at)[0];
+  return last && !last.a!.left ? last.id : undefined;
 }
 
 export type TeamArrival = { at: number; by: string; mine: boolean; left?: number };

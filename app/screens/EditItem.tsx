@@ -146,7 +146,7 @@ export function EditItem({ id, date, visit, arrive, onClose }: { id?: string; da
         </p>
       )}
       <p className="m-0 flex items-center gap-2 text-[0.95rem] text-muted">
-        <Icon name="people" size={20} className="shrink-0" /> 바꾼 내용은 {team} 모두의 폰에 바로 보여요. 누가 언제 바꿨는지도 함께 남아요. 시간·이름·장소는 저녁 회의 브리핑에서 두 조가 함께 봐요. 메모는 {team}만 봐요.
+        <Icon name="people" size={20} className="shrink-0" /> 바꾼 내용은 {team} 모두의 폰에 바로 보여요. 누가 언제 바꿨는지도 함께 남아요. 시간·이름·장소는 다른 조도 일정 화면에서 볼 수 있어요. 메모는 {team}만 봐요.
       </p>
       {item?.edited && (
         <p className="m-0 rounded-2xl bg-white px-4 py-3 text-[0.95rem] card-edge">

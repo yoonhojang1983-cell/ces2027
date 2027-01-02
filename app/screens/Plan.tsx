@@ -14,7 +14,7 @@ import { dayStops, googleDayUrl, googleGoUrl, stopInfo, stopOfText, textOf, walk
 import { useApp } from "../lib/store";
 import { dow, hhmm, lvNow, toMinutes } from "../lib/time";
 import type { Company, ScheduleItem } from "../lib/types";
-import { CHECK_KINDS, useChecks, useTeamArrival } from "../lib/checkins";
+import { CHECK_KINDS, useChecks, useOtherVisit, useTeamArrival } from "../lib/checkins";
 import { changeText } from "../lib/edits";
 import { useVisitNow } from "../lib/visit";
 import { useRecordCounter } from "../components/CaptureRow";
@@ -51,9 +51,15 @@ function groupByPlace(seed: Parameters<typeof stopInfo>[0], items: ScheduleItem[
 }
 
 export function Plan() {
-  const { seed, me, base } = useApp();
+  const { seed: own, me, base, otherTeam } = useApp();
   const nav = useNav();
   const clock = useClock();
+  // The other team's day can be looked at, never changed. Coming back to this tab shows my own team again.
+  const [pickedTeam, setTeam] = useKept<string | null>("team", null);
+  const other = !!otherTeam && pickedTeam === otherTeam.team;
+  const team = other ? otherTeam.team : (me?.team ?? "");
+  const seed = other ? otherTeam.seed : own;
+  const teams = me && otherTeam ? [me.team as string, otherTeam.team].sort() : [];
   const dates = useMemo(() => (seed ? tripDates(seed) : []), [seed]);
   const focus = seed ? focusDate(seed, clock.date, clock.year) : null;
   const [date, setDate] = useKept<string | null>("date", null);
@@ -64,10 +70,10 @@ export function Plan() {
 
   const day = useMemo(() => {
     if (!seed || !me || !d) return null;
-    const items = daySchedule(seed, me.team, d);
+    const items = daySchedule(seed, team, d);
     const stops = dayStops(seed, items);
     return { items, stops, groups: groupByPlace(seed, items, stops) };
-  }, [seed, me, d]);
+  }, [seed, me, team, d]);
   const mapStops = useMemo(() => (base && seed && day ? placeStops(base, seed, day.stops) : []), [base, seed, day]);
 
   if (!seed || !me || !day) return <p className="m-0 rounded-[22px] bg-white p-5">일정을 받는 중이에요.</p>;
@@ -80,9 +86,9 @@ export function Plan() {
   return (
     <div className="bleed -mt-4 flex flex-col">
       {/* On a wide screen this bar stays under the header, so the map below it never moves. */}
-      <div className="gut flex flex-col gap-2 bg-night pb-2.5 pt-2 text-white md:flex-row md:items-center md:justify-between md:gap-6 md:py-3 lg:sticky lg:top-[calc(60px+env(safe-area-inset-top))] lg:z-20 lg:h-[76px] lg:py-0">
+      <div className="gut flex flex-col gap-2 bg-night pb-2.5 pt-2 text-white md:flex-row md:items-center md:justify-between md:gap-4 md:py-3 lg:sticky lg:top-[calc(60px+env(safe-area-inset-top))] lg:z-20 lg:h-[76px] lg:py-0">
         {/* Days: one slim segmented track; the white tab slides to the chosen day. */}
-        <div className="relative grid rounded-[14px] bg-white/[0.07] p-[3px] ring-1 ring-inset ring-white/10 max-md:mr-[62px] md:w-[24rem]" style={{ gridTemplateColumns: `repeat(${dates.length}, minmax(0, 1fr))` }} role="group" aria-label="날짜">
+        <div className={`relative grid rounded-[14px] bg-white/[0.07] p-[3px] ring-1 ring-inset ring-white/10 md:w-[18rem] ${other ? "" : "max-md:mr-[62px]"}`} style={{ gridTemplateColumns: `repeat(${dates.length}, minmax(0, 1fr))` }} role="group" aria-label="날짜">
           {dayIdx >= 0 && (
             <span
               aria-hidden
@@ -110,7 +116,7 @@ export function Plan() {
           })}
         </div>
         {/* How to look at the day: quiet text tabs with icons, a soft pill behind the chosen one. */}
-        <div className="relative grid grid-cols-3 md:mr-[66px] md:w-[27rem]" role="tablist" aria-label="보는 방식">
+        <div className="relative grid grid-cols-3 md:w-[17.5rem] md:shrink-0 lg:w-[24rem]" role="tablist" aria-label="보는 방식">
           {viewIdx >= 0 && (
             <span
               aria-hidden
@@ -136,14 +142,41 @@ export function Plan() {
               }}
               className={`press-flat relative z-[1] flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-1 text-[0.9rem] font-semibold transition-colors duration-200 motion-reduce:transition-none ${view === k ? "text-white" : "text-white/70"}`}
             >
-              <Icon name={icon} size={16} className={view === k ? "text-sky" : ""} />
+              <Icon name={icon} size={16} className={`md:max-lg:hidden ${view === k ? "text-sky" : ""}`} />
               {label}
             </button>
           ))}
         </div>
+        {/* Whose day: my own team first thing, the other team's to look at. */}
+        {teams.length === 2 && (
+          <div className="relative grid grid-cols-2 rounded-[14px] bg-white/[0.07] p-[3px] ring-1 ring-inset ring-white/10 md:mr-[66px] md:w-[11rem] md:shrink-0" role="group" aria-label="어느 조의 일정을 볼지">
+            <span
+              aria-hidden
+              className={`seg-thumb pointer-events-none absolute bottom-[3px] left-[3px] top-[3px] w-[calc(50%-3px)] rounded-[11px] ${other ? "bg-sky" : "bg-white"}`}
+              style={{ transform: `translateX(${teams.indexOf(team) * 100}%)` }}
+            />
+            {teams.map((x) => (
+              <button
+                key={x}
+                type="button"
+                aria-pressed={x === team}
+                onClick={() => setTeam(x)}
+                className={`press-flat relative z-[1] flex min-h-11 items-center justify-center gap-1 whitespace-nowrap rounded-[11px] text-[0.95rem] font-bold transition-colors duration-200 motion-reduce:transition-none ${x === team ? "text-night" : "text-white/80"}`}
+              >
+                {x}조{x === me.team && <span className={`text-[0.8rem] font-semibold ${x === team ? "text-night/65" : "text-white/60"}`}>우리 조</span>}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
+      {other && (
+        <p role="status" className="m-0 flex items-center justify-center gap-2 bg-[#e3f0fb] px-4 py-2.5 text-center text-[0.95rem] font-semibold text-navy">
+          <Icon name="people" size={18} className="shrink-0" /> {team}조 일정이에요 · 보기 전용
+        </p>
+      )}
       {/* Plans change on the floor: a bubble hanging under the header adds to the chosen day from anywhere on this screen. */}
       {hang &&
+        !other &&
         createPortal(
           <button type="button" onClick={() => nav.open({ kind: "editItem", date: d })} aria-label={`${d.split("/")[0]}월 ${d.split("/")[1]}일 일정 추가`} className="add-bubble">
             {/* A raised white key with a calendar and an orange "+" badge: reads as "add to the schedule" on the
@@ -169,7 +202,7 @@ export function Plan() {
 
       {view === "booth" ? (
         <div className="gut pt-4">
-          <MapView date={d} />
+          <MapView key={team} date={d} team={team} />
         </div>
       ) : (
         // A wide screen shows the map and the day side by side; a phone shows them one under the other.
@@ -177,19 +210,21 @@ export function Plan() {
           {/* Held where it first appears (header 60 + day bar 76 + gap 16): only the day on the right scrolls. */}
           <div className="lg:sticky lg:top-[calc(152px+env(safe-area-inset-top))] lg:overflow-hidden lg:rounded-[28px] lg:shadow-[0_24px_60px_-34px_rgba(10,30,60,0.7)]">
             {view === "route" && base && (
-              <CityMap base={base} stops={mapStops} next={nextIdx} done={nextIdx} interactive onExpand={() => nav.open({ kind: "routeMap", date: d })} className="h-[46dvh] min-h-[300px] lg:h-[calc(100dvh-248px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:min-h-[260px]" inset={{ top: 16, right: 68, bottom: 28, left: 16 }} label={`${d} ${me.team}조 동선 지도. 누르면 크게 열려요.`} />
+              <CityMap base={base} stops={mapStops} next={nextIdx} done={nextIdx} interactive onExpand={() => nav.open({ kind: "routeMap", date: d, team })} className="h-[46dvh] min-h-[300px] lg:h-[calc(100dvh-248px-env(safe-area-inset-top)-env(safe-area-inset-bottom))] lg:min-h-[260px]" inset={{ top: 16, right: 68, bottom: 28, left: 16 }} label={`${d} ${team}조 동선 지도. 누르면 크게 열려요.`} />
             )}
-            {view === "google" && <GoogleDay mid={seed.mymaps} stops={day.stops} title={`${d} ${me.team}조 동선`} />}
+            {view === "google" && <GoogleDay mid={seed.mymaps} stops={day.stops} title={`${d} ${team}조 동선`} who={other ? `${team}조` : "우리 조"} />}
           </div>
           <div className="min-w-0">
           <DayBar items={day.items} groups={day.groups} date={d} now={isToday ? clock.minutes : undefined} onPick={(id) => document.getElementById(`it-${id}`)?.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })} />
-          <Timeline items={day.items} groups={day.groups} stops={day.stops} nowId={nowItem?.id} past={(s) => isToday && endOf(s) <= clock.minutes} openCompany={(id) => nav.open({ kind: "company", id })} />
+          <Timeline team={team} readOnly={other} items={day.items} groups={day.groups} stops={day.stops} nowId={nowItem?.id} past={(s) => isToday && endOf(s) <= clock.minutes} openCompany={(id) => nav.open({ kind: "company", id })} />
           <div className="gut flex flex-col gap-3 pt-4 lg:px-0">
-            <button onClick={() => nav.open({ kind: "editItem", date: d })} className="btn-secondary flex min-h-[3.4rem] items-center justify-center gap-2 rounded-2xl font-bold">
-              <Icon name="plus" size={20} /> 이 날 일정 추가
-            </button>
+            {!other && (
+              <button onClick={() => nav.open({ kind: "editItem", date: d })} className="btn-secondary flex min-h-[3.4rem] items-center justify-center gap-2 rounded-2xl font-bold">
+                <Icon name="plus" size={20} /> 이 날 일정 추가
+              </button>
+            )}
             {(() => {
-              const off = daySchedule(seed, me.team, d, true).filter((s) => s.cancelled);
+              const off = daySchedule(seed, team, d, true).filter((s) => s.cancelled);
               return off.length ? (
                 <section className="rounded-[22px] bg-white/60 px-4 py-3 ring-1 ring-line">
                   <h3 className="m-0 mb-1 text-[0.95rem] font-bold text-muted">취소한 일정 {off.length}개</h3>
@@ -198,9 +233,11 @@ export function Plan() {
                       <li key={s.id} className="flex items-center gap-3 border-t border-line py-2 first:border-0">
                         <span className="num w-[3.2rem] shrink-0 text-muted line-through">{s.start}</span>
                         <span className="min-w-0 flex-1 text-muted line-through">{s.title}</span>
-                        <button onClick={() => nav.open({ kind: "editItem", id: s.id, date: d })} className="min-h-[2.75rem] shrink-0 rounded-xl px-3 font-bold text-navy">
-                          보기
-                        </button>
+                        {!other && (
+                          <button onClick={() => nav.open({ kind: "editItem", id: s.id, date: d })} className="min-h-[2.75rem] shrink-0 rounded-xl px-3 font-bold text-navy">
+                            보기
+                          </button>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -221,7 +258,7 @@ function dayEmbedUrl(stops: Stop[]) {
   return `https://www.google.com/maps?saddr=${first}&daddr=${rest.join("+to:")}&dirflg=d&hl=ko&output=embed`;
 }
 
-function GoogleDay({ mid, stops, title }: { mid?: string; stops: Stop[]; title: string }) {
+function GoogleDay({ mid, stops, title, who }: { mid?: string; stops: Stop[]; title: string; who: string }) {
   // "day": only this day and this team, as Google directions; "all": the delegation's My Maps map.
   const [mode, setMode] = useState<"day" | "all">("day");
   // The frame reports "loaded" before Google draws its tiles; keep the cover a moment longer.
@@ -274,21 +311,24 @@ function GoogleDay({ mid, stops, title }: { mid?: string; stops: Stop[]; title: 
       </div>
       <p className="m-0 px-4 pb-3 text-[0.88rem] text-white/65">
         {mode === "day"
-          ? "고른 날짜, 우리 조가 가는 건물 순서대로 Google이 차로 가는 길을 그려요. 실제 셔틀 노선과는 다를 수 있어요."
+          ? `고른 날짜, ${who}가 가는 건물 순서대로 Google이 차로 가는 길을 그려요. 실제 셔틀 노선과는 다를 수 있어요.`
           : "모든 날짜·두 조의 동선이 함께 보여요. 안 보이면 관리자가 공유한 Google 계정으로 로그인했는지 확인해 주세요."}
       </p>
     </div>
   );
 }
 
-function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: ScheduleItem[]; groups: Group[]; stops: Stop[]; nowId?: string; past: (s: ScheduleItem) => boolean; openCompany: (id: string) => void }) {
+function Timeline({ team, readOnly, items, groups, stops, nowId, past, openCompany }: { team: string; readOnly: boolean; items: ScheduleItem[]; groups: Group[]; stops: Stop[]; nowId?: string; past: (s: ScheduleItem) => boolean; openCompany: (id: string) => void }) {
   const { seed } = useApp();
   const nav = useNav();
   // Booth visits numbered in the day's order: the same numbers as on the floor plan.
   const order = useMemo(() => new Map(seed ? boothOrder(seed, items).map((o) => [o.item.id, o.n]) : []), [seed, items]);
   const { checks, check, undo } = useChecks();
-  const arrival = useTeamArrival(checks);
+  const arrival = useTeamArrival(checks, team);
   const { memberName, me, base } = useApp();
+  // The other team's visit under way: its latest arrival today. An earlier one nobody closed is over.
+  const otherVisit = useOtherVisit(team);
+  const openVisit = readOnly ? otherVisit : undefined;
   const count = useRecordCounter();
   const visitNow = useVisitNow(); // the latest arrival: an earlier visit nobody closed is no longer "here"
   const records = (s: ScheduleItem, c?: Company) => count(targetOf(s, c));
@@ -401,7 +441,7 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
                             // Who checked the team in, when it was someone else (the team moves together).
                             CHECK_KINDS.has(s.kind) && arrival(s.id) && arrival(s.id)!.by !== me?.id ? (
                               <span key="w" className="font-semibold text-ok">
-                                {memberName(arrival(s.id)!.by).split(" ")[0]}님이 {me?.team}조 도착 알림
+                                {memberName(arrival(s.id)!.by).split(" ")[0]}님이 {team}조 도착 알림
                               </span>
                             ) : null,
                           ]
@@ -415,7 +455,7 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
                             .reduce<ReactNode[]>((acc, x, i) => (i ? [...acc, " ", x] : [x]), [])}
                         </span>
                         {c?.short && <span className="mt-0.5 block text-[0.92rem]">{c.short}</span>}
-                        {memoOf(s) && !s.cancelled && <MemoNote text={memoOf(s)!} className="mt-1.5" />}
+                        {!readOnly && memoOf(s) && !s.cancelled && <MemoNote text={memoOf(s)!} className="mt-1.5" />}
                         {s.edited && (
                           <span className="mt-1 flex items-start gap-1 text-[0.84rem] font-semibold leading-snug text-[#b0480c]">
                             <Icon name="edit" size={13} className="mt-[3px] shrink-0" />
@@ -431,9 +471,15 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
                   const arr = arrival(s.id);
                   const canCheck = CHECK_KINDS.has(s.kind);
                   const onMap = (
-                    <div className="mb-3.5 flex flex-wrap items-center gap-1.5 sm:ml-[3.9rem] md:gap-2">
+                    <div className="mb-3.5 flex flex-wrap items-center empty:hidden gap-1.5 sm:ml-[3.9rem] md:gap-2">
                       {canCheck &&
-                        (arr ? (
+                        (readOnly ? (
+                          arr && (
+                            <span className="inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-full bg-[#e3f4ea] px-2.5 text-[0.86rem] font-bold text-ok">
+                              <Icon name="check" size={15} /> 도착 <span className="num">{hhmm(lvNow(arr.at).minutes)}</span>
+                            </span>
+                          )
+                        ) : arr ? (
                           arr.mine ? (
                             <button
                               onClick={() => {
@@ -464,6 +510,8 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
                           <span className="inline-flex h-11 items-center whitespace-nowrap rounded-full bg-paper px-2.5 text-[0.86rem] font-bold text-muted">
                             마침 <span className="num ml-1">{hhmm(lvNow(arr.left).minutes)}</span>
                           </span>
+                        ) : readOnly ? (
+                          s.id === openVisit && <span className="inline-flex h-11 items-center whitespace-nowrap rounded-full bg-paper px-2.5 text-[0.86rem] font-bold text-ember">방문 중</span>
                         ) : (
                           <button onClick={() => void (oneBooth(s) ? endVisit(targetOf(s, c), () => check(s, "leave")) : check(s, "leave"))} className="btn-primary inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[0.86rem] font-bold" aria-label={`${s.title} 방문 끝`}>
                             방문 끝
@@ -474,9 +522,11 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
                           <Icon name="map" size={15} /> 평면도
                         </button>
                       )}
-                      <button onClick={() => nav.open({ kind: "editItem", id: s.id, date: s.date })} className="press-flat inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-full bg-white px-2.5 text-[0.86rem] font-bold text-navy ring-1 ring-inset ring-navy/15" aria-label={`${s.title} 고치기`}>
-                        <Icon name="edit" size={15} /> 고치기
-                      </button>
+                      {!readOnly && (
+                        <button onClick={() => nav.open({ kind: "editItem", id: s.id, date: s.date })} className="press-flat inline-flex h-11 items-center gap-1 whitespace-nowrap rounded-full bg-white px-2.5 text-[0.86rem] font-bold text-navy ring-1 ring-inset ring-navy/15" aria-label={`${s.title} 고치기`}>
+                          <Icon name="edit" size={15} /> 고치기
+                        </button>
+                      )}
                     </div>
                   );
                   return (
@@ -490,7 +540,7 @@ function Timeline({ items, groups, stops, nowId, past, openCompany }: { items: S
                       )}
                       {onMap}
                       {/* The check-in opened the booth's records; from then on they are one tap away here. */}
-                      {canCheck && (arr || records(s, c) > 0) && (
+                      {!readOnly && canCheck && (arr || records(s, c) > 0) && (
                         <div className="mb-3.5 sm:ml-[3.9rem]">
                           <BoothRecordKey item={s} n={records(s, c)} open={s.id === visitNow?.item.id} />
                         </div>
@@ -810,8 +860,11 @@ function DayBar({ items, groups, date, now, onPick }: { items: ScheduleItem[]; g
  * The day's route map over the whole screen: opened by tapping the map or its expand button,
  * closed with 닫기, the back key or Escape. Pinch, drag and the +/− buttons work as on the small map.
  */
-export function RouteMapFull({ date, onClose }: { date: string; onClose: () => void }) {
-  const { seed, me, base } = useApp();
+export function RouteMapFull({ date, team: shown, onClose }: { date: string; team?: string; onClose: () => void }) {
+  const { seed: own, me, base, otherTeam } = useApp();
+  const other = !!otherTeam && shown === otherTeam.team;
+  const team = other ? otherTeam.team : (me?.team ?? "");
+  const seed = other ? otherTeam.seed : own;
   const clock = useClock();
   const head = useRef<HTMLHeadingElement>(null);
   const shell = useRef<HTMLDivElement>(null);
@@ -838,9 +891,9 @@ export function RouteMapFull({ date, onClose }: { date: string; onClose: () => v
   }, []);
   const day = useMemo(() => {
     if (!seed || !me) return null;
-    const items = daySchedule(seed, me.team, date);
+    const items = daySchedule(seed, team, date);
     return { items, stops: dayStops(seed, items) };
-  }, [seed, me, date]);
+  }, [seed, me, team, date]);
   const stops = useMemo(() => (base && seed && day ? placeStops(base, seed, day.stops) : []), [base, seed, day]);
   if (!seed || !me || !base || !day) return null;
   const focus = focusDate(seed, clock.date, clock.year);
@@ -856,7 +909,7 @@ export function RouteMapFull({ date, onClose }: { date: string; onClose: () => v
         <BackKey />
         <div className="min-w-0 flex-1">
           <h1 ref={head} tabIndex={-1} className="m-0 text-[1.15rem] font-bold outline-none">
-            {date} ({dow(date)}) {me.team}조 동선
+            {date} ({dow(date)}) {team}조 동선
           </h1>
           <p className="m-0 text-[0.85rem] text-white/65">
             장소 <span className="num">{walkCount}</span>개 · {finePointer ? "끌어서 이동, 휠로 확대" : "두 손가락으로 확대·이동"}
@@ -874,7 +927,7 @@ export function RouteMapFull({ date, onClose }: { date: string; onClose: () => v
         interactive
         className="safe-bottom min-h-0 flex-1"
         inset={{ top: 24, right: 76, bottom: 36, left: 24 }}
-        label={`${date} ${me.team}조 동선 지도, 전체 화면`}
+        label={`${date} ${team}조 동선 지도, 전체 화면`}
       />
     </div>
   );

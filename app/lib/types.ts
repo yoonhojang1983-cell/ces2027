@@ -161,6 +161,7 @@ export interface News {
   locations: MemberLocation[];
   checkins: CheckinRow[];
   edits?: ScheduleEdit[];
+  otherEdits?: ScheduleEdit[]; // the other team's, without memos
   evals?: EvalRow[];
   picks?: PickRow[];
 }
