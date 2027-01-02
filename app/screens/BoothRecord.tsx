@@ -149,7 +149,7 @@ export function BoothRecord({ id, onClose }: { id: string; onClose: () => void }
             </Button>
           )}
           {booth && (
-            <Button tone="secondary" onClick={() => nav.showOnMap(booth)}>
+            <Button tone="secondary" onClick={() => nav.showOnMap(booth, item?.date)}>
               평면도
             </Button>
           )}

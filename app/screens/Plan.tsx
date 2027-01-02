@@ -20,6 +20,7 @@ import { useVisitNow } from "../lib/visit";
 import { useRecordCounter } from "../components/CaptureRow";
 import { MemoNote } from "../components/MemoNote";
 import { endVisit } from "../components/VisitEnd";
+import { withDayBooths } from "../lib/dayBooths";
 import { memoOf } from "../lib/memo";
 import { BoothRecordKey, oneBooth, openRecords, targetOf } from "./BoothRecord";
 import { MapView } from "./MapView";
@@ -50,6 +51,8 @@ function groupByPlace(seed: Parameters<typeof stopInfo>[0], items: ScheduleItem[
   return out;
 }
 
+const followed = new WeakSet<object>();
+
 export function Plan() {
   const { seed: own, me, base, otherTeam } = useApp();
   const nav = useNav();
@@ -63,6 +66,14 @@ export function Plan() {
   const dates = useMemo(() => (seed ? tripDates(seed) : []), [seed]);
   const focus = seed ? focusDate(seed, clock.date, clock.year) : null;
   const [date, setDate] = useKept<string | null>("date", null);
+  // Another screen asks for the floor plan of one day: that day, my own team (once per request, so "back" keeps what was chosen since).
+  useEffect(() => {
+    const f = nav.mapFocus;
+    if (!f?.date || followed.has(f)) return;
+    followed.add(f);
+    setDate(f.date);
+    setTeam(null);
+  }, [nav.mapFocus, setDate, setTeam]);
   const d = date ?? focus?.date ?? dates[0];
   const isToday = !!focus && !focus.preview && d === focus.date;
   const [hang, setHang] = useState<HTMLElement | null>(null);
@@ -202,7 +213,7 @@ export function Plan() {
 
       {view === "booth" ? (
         <div className="gut pt-4">
-          <MapView key={team} date={d} team={team} />
+          <MapView key={`${team}${d}`} date={d} team={team} />
         </div>
       ) : (
         // A wide screen shows the map and the day side by side; a phone shows them one under the other.
@@ -319,13 +330,12 @@ function GoogleDay({ mid, stops, title, who }: { mid?: string; stops: Stop[]; ti
 }
 
 function Timeline({ team, readOnly, items, groups, stops, nowId, past, openCompany }: { team: string; readOnly: boolean; items: ScheduleItem[]; groups: Group[]; stops: Stop[]; nowId?: string; past: (s: ScheduleItem) => boolean; openCompany: (id: string) => void }) {
-  const { seed } = useApp();
+  const { seed, memberName, me, base } = useApp();
   const nav = useNav();
   // Booth visits numbered in the day's order: the same numbers as on the floor plan.
-  const order = useMemo(() => new Map(seed ? boothOrder(seed, items).map((o) => [o.item.id, o.n]) : []), [seed, items]);
+  const order = useMemo(() => new Map(seed ? boothOrder(withDayBooths(seed, base, items), items).map((o) => [o.item.id, o.n]) : []), [seed, base, items]);
   const { checks, check, undo } = useChecks();
   const arrival = useTeamArrival(checks, team);
-  const { memberName, me, base } = useApp();
   // The other team's visit under way: its latest arrival today. An earlier one nobody closed is over.
   const otherVisit = useOtherVisit(team);
   const openVisit = readOnly ? otherVisit : undefined;

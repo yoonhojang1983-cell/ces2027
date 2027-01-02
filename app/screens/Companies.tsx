@@ -98,6 +98,18 @@ export function Companies() {
         inputMode="search"
         className="min-h-[3.1rem] rounded-2xl bg-white px-4 text-base ring-1 ring-ink/10"
       />
+      <button onClick={() => nav.open({ kind: "reference" })} className="press-flat flex min-h-[3.8rem] items-center gap-3 rounded-[22px] bg-white px-4 py-2 text-left card-edge">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-paper text-navy">
+          <Icon name="floor" size={22} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <b className="block">참고 부스·공식 지도</b>
+          <span className="block text-[0.88rem] text-muted">전체 참가기업 찾기, 전체 평면도, CES 공식 지도와 웹사이트</span>
+        </span>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-navy/50" aria-hidden="true">
+          <path d="M9 5l7 7-7 7" />
+        </svg>
+      </button>
       <p className="m-0 px-1 text-[0.9rem] text-muted">{list.length}개사</p>
       <div className="scroll-x flex gap-2 overflow-x-auto pb-1">
         {FILTERS.map(([k, label]) => (
@@ -176,7 +188,7 @@ export function CompanySheet({ id, onClose }: { id: string; onClose: () => void 
       </Section>
       {(hasMedia(c.links) || boothId(c.booth)) && <LinksList l={c.links ?? {}} booth={boothId(c.booth)} />}
       <div className="grid grid-cols-2 gap-3">
-        <Button onClick={() => nav.showOnMap(c.booth)}>지도에서 보기</Button>
+        <Button onClick={() => nav.open({ kind: "reference", booth: boothId(c.booth) })}>지도에서 보기</Button>
         <Button onClick={() => nav.record(c.id)}>이 기업 기록</Button>
         <Button tone="secondary" className="col-span-2" onClick={() => nav.open({ kind: "cards" })}>
           질문 카드 열기

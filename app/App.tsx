@@ -9,7 +9,7 @@ import { openedAsApp } from "./lib/install";
 import { haptic, installTapHaptics, setHaptics } from "./lib/haptic";
 import { installAutoFullscreen } from "./lib/wake";
 import { useLocationShare } from "./lib/location";
-import { NavCtx, type Nav, type Overlay, type PlanView, type Tab } from "./lib/nav";
+import { keptBy, NavCtx, type Nav, type Overlay, type PlanView, type Tab } from "./lib/nav";
 import { AppProvider, useApp } from "./lib/store";
 import { Companies, CompanySheet } from "./screens/Companies";
 import { Consent } from "./screens/Consent";
@@ -24,6 +24,7 @@ import { Settings } from "./screens/Settings";
 import { Sos } from "./screens/Sos";
 import { sendSentence, Summary } from "./screens/Summary";
 import { Plan, RouteMapFull } from "./screens/Plan";
+import { Reference } from "./screens/Reference";
 import { OfficialMapView } from "./components/OfficialMap";
 import { EditItem } from "./screens/EditItem";
 import { Brief } from "./screens/Brief";
@@ -270,7 +271,7 @@ function Shell() {
         else if (t !== now.current.tab || now.current.overlay) go({ tab: t, overlay: null });
       },
       open: (overlay, instead) => go({ overlay }, (from) => !!instead && from.overlay?.kind === instead),
-      showOnMap: (booth, hall) => go({ tab: "plan", overlay: null, planView: "booth", mapFocus: { booth, hall } }),
+      showOnMap: (booth, date) => go({ tab: "plan", overlay: null, planView: "booth", mapFocus: { booth, date } }),
       record: (companyId, scheduleId) => {
         const to = { tab: "record" as const, overlay: null, recordTarget: { companyId, scheduleId } };
         go(to, (from) => from.tab === "record" && !from.overlay); // choosing again on the same screen is no step
@@ -397,6 +398,7 @@ function Shell() {
       {overlay?.kind === "amenities" && <Amenities onClose={close} at={overlay.at} />}
       {overlay?.kind === "routeMap" && <RouteMapFull date={overlay.date} team={overlay.team} onClose={close} />}
       {overlay?.kind === "officialMap" && <OfficialMapView key={overlay.id} id={overlay.id} onClose={close} />}
+      {overlay?.kind === "reference" && <Reference booth={overlay.booth} keep={keptBy(overlay)} onClose={close} />}
       {overlay?.kind === "editItem" && <EditItem id={overlay.id} date={overlay.date} visit={overlay.visit} arrive={overlay.arrive} onClose={close} />}
       {overlay?.kind === "booth" && <BoothRecord key={overlay.id} id={overlay.id} onClose={close} />}
       {overlay?.kind === "brief" && <Brief date={overlay.date} onClose={close} />}

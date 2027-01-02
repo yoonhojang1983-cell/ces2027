@@ -18,6 +18,7 @@ import type { News, ScheduleItem, Seed, MapBase, Member } from "../lib/types";
 import { sendSentence } from "./Summary";
 import { useWakeLock } from "../lib/wake";
 import { CHECK_KINDS, useChecks, useTeamArrival } from "../lib/checkins";
+import { ShareBox } from "../components/ShareBox";
 import { useVisitNow } from "../lib/visit";
 import { CaptureRow } from "../components/CaptureRow";
 import { WifiSend } from "../components/WifiSend";
@@ -691,7 +692,7 @@ function useEveryone() {
 export function MatesSheet({ onClose, focus: first }: { onClose: () => void; focus?: string }) {
   const [focus, setFocus] = useState<string | undefined>(first);
   const mapBox = useRef<HTMLDivElement>(null);
-  const { base, seed, settings, setSettings, me, memberName } = useApp();
+  const { base, seed, me, memberName } = useApp();
   const nav = useNav();
   const day = useDay();
   const { list } = useMates();
@@ -774,23 +775,15 @@ export function MatesSheet({ onClose, focus: first }: { onClose: () => void; foc
           </section>
         ))}
 
-        {!settings.share && (
-          <div className="rounded-[22px] bg-white p-5 card-edge">
-            <p className="m-0 mb-3">위치 공유를 켜면 원(실시간)으로 보여요. 켜지 않아도 조원 한 명이 일정에서 [도착 체크인]을 누르면 그 조 모두가 그 건물에 네모로 보여요. 위치는 30분이 지나면 지워지고, 출장 기간(1/5~1/9)에 미국 안에서만 보내요.</p>
-            <Button className="w-full" onClick={() => setSettings({ share: true, shareMode: "24h", sharePaused: false, shareSince: Date.now() })}>
-              위치 공유 켜기
-            </Button>
-          </div>
-        )}
+        <ShareBox />
         <p className="m-0 text-[0.88rem] text-muted">위치와 체크인은 출장자끼리 이 앱 지도에서만 보여요. 다른 앱이나 지도 서비스로 보내지 않아요.</p>
         <button
           onClick={() => {
-            nav.setPlanView("booth");
-            nav.setTab("plan");
+            nav.showOnMap(undefined, day.view?.date);
           }}
           className="min-h-[3rem] rounded-2xl font-bold text-navy"
         >
-          전시장 평면도 보기
+          오늘 평면도 보기
         </button>
       </div>
     </Sheet>

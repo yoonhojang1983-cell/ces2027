@@ -6,8 +6,8 @@ import { CES } from "../lib/ces";
 
 export { CES, boothId, boothPlanUrl } from "../lib/ces";
 
-/** Official CES links: the interactive booth map, the map page, and the three campus map PDFs. */
-export function CesLinks({ className = "" }: { className?: string }) {
+/** Official CES links: the interactive booth map, the three campus map PDFs, the map page and, with `sites`, the other official pages. */
+export function CesLinks({ className = "", sites }: { className?: string; sites?: boolean }) {
   const row = "flex min-h-[3.4rem] items-center gap-3 border-t border-line py-2 text-ink no-underline first:border-0";
   const { maps, mapsState, retryMaps, online } = useApp();
   const nav = useNav();
@@ -67,11 +67,24 @@ export function CesLinks({ className = "" }: { className?: string }) {
           <Icon name="link" size={22} />
         </span>
         <span className="min-w-0 flex-1">
-          <b className="block">CES 2027 홈페이지</b>
-          <span className="block text-[0.86rem] text-muted">지도·장소 안내 페이지</span>
+          <b className="block">CES 지도·장소 안내</b>
+          <span className="block text-[0.86rem] text-muted">ces.tech · 인터넷 필요</span>
         </span>
         <Icon name="external" size={18} className="shrink-0 text-muted" />
       </a>
+      {sites &&
+        CES.sites.map(([label, what, href]) => (
+          <a key={href} href={href} target="_blank" rel="noopener noreferrer" className={row}>
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-paper text-navy">
+              <Icon name="link" size={22} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <b className="block">{label}</b>
+              <span className="block text-[0.86rem] text-muted">{what}</span>
+            </span>
+            <Icon name="external" size={18} className="shrink-0 text-muted" />
+          </a>
+        ))}
     </section>
   );
 }
